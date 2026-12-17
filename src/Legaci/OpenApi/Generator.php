@@ -1,0 +1,503 @@
+<?php
+
+namespace Legaci\OpenApi;
+
+use BackedEnum;
+use DateTimeInterface;
+use JsonSerializable;
+use Legaci\Config\Repository;
+use Legaci\Http\FieldNames;
+use Legaci\Http\Input;
+use Legaci\Routing\Route;
+use Legaci\Routing\Router;
+use Legaci\Validation\Rules\Email;
+use Legaci\Validation\Rules\Length;
+use Legaci\Validation\Rules\ListOf;
+use Legaci\Validation\Rules\Max;
+use Legaci\Validation\Rules\Min;
+use Legaci\Validation\Rules\Pattern;
+use Legaci\Validation\Rules\Rule;
+use Legaci\Validation\Rules\Url;
+use ReflectionAttribute;
+use ReflectionClass;
+use ReflectionEnum;
+use ReflectionFunctionAbstract;
+use ReflectionMethod;
+use ReflectionNamedType;
+use ReflectionParameter;
+use ReflectionProperty;
+use stdClass;
+use Symfony\Component\HttpFoundation\Response;
+use UnitEnum;
+
+/**
+ * Builds an OpenAPI 3.1 document from the registered routes. Input
+ * parameters become request bodies (or query parameters on GET and DELETE),
+ * return types become responses, validation rules become schema
+ * constraints, and field names follow FieldNames, so the document describes
+ * what the framework actually accepts and sends.
+ */
+final class Generator
+{
+    private const SCALARS = ['string' => 'string', 'int' => 'integer', 'float' => 'number', 'bool' => 'boolean'];
+
+    private const ERROR_SCHEMAS = [
+        'ErrorResponse' => [
+            'type' => 'object',
+            'properties' => ['message' => ['type' => 'string']],
+            'required' => ['message'],
+        ],
+        'ValidationErrorResponse' => [
+            'type' => 'object',
+            'properties' => [
+                'message' => ['type' => 'string'],
+                'errors' => [
+                    'type' => 'object',
+                    'description' => 'Error messages keyed by field path, such as "items.0.quantity".',
+                    'additionalProperties' => ['type' => 'array', 'items' => ['type' => 'string']],
+                ],
+            ],
+            'required' => ['message', 'errors'],
+        ],
+    ];
+
+    /** @var array<string, string> Class name to component name. */
+    private array $schemaNames = [];
+
+    /** @var array<string, array|stdClass> */
+    private array $schemas = [];
+
+    public function __construct(private Router $router, private FieldNames $names, private Repository $config)
+    {
+    }
+
+    public function generate(): array
+    {
+        $this->schemas = [];
+        // Reserve the error schema names so an app class can't take them.
+        $this->schemaNames = array_combine(
+            array_map(fn (string $name) => "\0$name", array_keys(self::ERROR_SCHEMAS)),
+            array_keys(self::ERROR_SCHEMAS),
+        );
+
+        $paths = [];
+        $operationIds = [];
+
+        foreach ($this->router->getRoutes() as $route) {
+            $path = preg_replace('/\{(\w+)\?\}/', '{$1}', $route->uri);
+
+            foreach ($route->methods as $method) {
+                $operation = $this->operation($route, $method);
+                $id = $operation['operationId'];
+
+                for ($n = 2; isset($operationIds[$id]); $n++) {
+                    $id = $operation['operationId'].'_'.$n;
+                }
+
+                $operationIds[$id] = true;
+                $operation['operationId'] = $id;
+                $paths[$path][strtolower($method)] = $operation;
+            }
+        }
+
+        $document = [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => (string) $this->config->get('app.name', 'Legaci'),
+                'version' => (string) $this->config->get('app.version', '1.0.0'),
+            ],
+        ];
+
+        if ($url = $this->config->get('app.url')) {
+            $document['servers'] = [['url' => $url]];
+        }
+
+        $document['paths'] = $paths ?: new stdClass();
+
+        if ($this->schemas !== []) {
+            ksort($this->schemas);
+            $document['components'] = ['schemas' => $this->schemas];
+        }
+
+        return $document;
+    }
+
+    private function operation(Route $route, string $method): array
+    {
+        $function = $route->reflectAction();
+        $operation = ['operationId' => $route->getName() ?? $this->operationId($route, $method, $function)];
+
+        if (($summary = $this->summary($function)) !== null) {
+            $operation['summary'] = $summary;
+        }
+
+        if ($function instanceof ReflectionMethod && ($tag = $this->tag($function->class)) !== null) {
+            $operation['tags'] = [$tag];
+        }
+
+        $parameters = $this->pathParameters($route, $function);
+        $responses = $this->successResponses($route, $function);
+        $inputs = $this->inputClasses($function);
+
+        if ($inputs !== []) {
+            if (in_array($method, ['GET', 'DELETE', 'OPTIONS'], true)) {
+                foreach ($inputs as $class) {
+                    array_push($parameters, ...$this->queryParameters($class));
+                }
+            } else {
+                $refs = array_map($this->ref(...), $inputs);
+                $required = array_filter($inputs, fn (string $class) => ($this->schemas[$this->schemaName($class)]['required'] ?? []) !== []);
+
+                $operation['requestBody'] = [
+                    'required' => $required !== [],
+                    'content' => ['application/json' => ['schema' => count($refs) === 1 ? $refs[0] : ['allOf' => $refs]]],
+                ];
+                $responses['400'] = $this->errorResponse('The request body is not valid JSON.', 'ErrorResponse');
+            }
+
+            $responses['422'] = $this->errorResponse('The given data was invalid.', 'ValidationErrorResponse');
+        }
+
+        if ($parameters !== []) {
+            $operation['parameters'] = $parameters;
+        }
+
+        $operation['responses'] = $responses;
+
+        return $operation;
+    }
+
+    private function pathParameters(Route $route, ReflectionFunctionAbstract $function): array
+    {
+        preg_match_all('/\{(\w+)\??\}/', $route->uri, $matches);
+
+        $types = [];
+
+        foreach ($function->getParameters() as $parameter) {
+            $types[$parameter->getName()] = $parameter->getType();
+        }
+
+        return array_map(function (string $name) use ($types, $route) {
+            $type = $types[$name] ?? null;
+            $schema = ['type' => $type instanceof ReflectionNamedType ? (self::SCALARS[$type->getName()] ?? 'string') : 'string'];
+
+            if ($schema['type'] === 'string' && isset($route->getWheres()[$name])) {
+                $schema['pattern'] = '^(?:'.$route->getWheres()[$name].')$';
+            }
+
+            return ['name' => $name, 'in' => 'path', 'required' => true, 'schema' => $schema];
+        }, $matches[1]);
+    }
+
+    /**
+     * @return list<class-string<Input>>
+     */
+    private function inputClasses(ReflectionFunctionAbstract $function): array
+    {
+        $classes = [];
+
+        foreach ($function->getParameters() as $parameter) {
+            $type = $parameter->getType();
+
+            if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {
+                $classes[] = $type->getName();
+            }
+        }
+
+        return $classes;
+    }
+
+    private function queryParameters(string $class): array
+    {
+        $schema = $this->schemas[$this->schemaName($class)];
+        $required = $schema['required'] ?? [];
+        $parameters = [];
+
+        foreach ((array) $schema['properties'] as $name => $property) {
+            $parameters[] = ['name' => $name, 'in' => 'query', 'required' => in_array($name, $required, true), 'schema' => $property];
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * Mirror Router::toResponse: null is 204, scalars are plain text, and
+     * everything else is JSON, with the route's status when it sets one.
+     */
+    private function successResponses(Route $route, ReflectionFunctionAbstract $function): array
+    {
+        $type = $function->getReturnType();
+        $name = $type instanceof ReflectionNamedType ? $type->getName() : null;
+
+        if ($name === 'void' || $name === 'null') {
+            $status = $route->getStatus() ?? 204;
+
+            return [(string) $status => ['description' => $this->statusText($status)]];
+        }
+
+        if ($name !== null && is_a($name, Response::class, true)) {
+            return ['default' => ['description' => 'The response the controller returns.']];
+        }
+
+        $status = $route->getStatus() ?? 200;
+        $content = match (true) {
+            $name !== null && isset(self::SCALARS[$name]) => ['text/plain' => ['schema' => ['type' => self::SCALARS[$name]]]],
+            $name !== null && (class_exists($name) || interface_exists($name)) => ['application/json' => ['schema' => $this->ref($name)]],
+            default => ['application/json' => ['schema' => new stdClass()]],
+        };
+
+        return [(string) $status => ['description' => $this->statusText($status), 'content' => $content]];
+    }
+
+    private function statusText(int $status): string
+    {
+        return Response::$statusTexts[$status] ?? 'Response';
+    }
+
+    private function errorResponse(string $description, string $schema): array
+    {
+        $this->schemas[$schema] ??= self::ERROR_SCHEMAS[$schema];
+
+        return [
+            'description' => $description,
+            'content' => ['application/json' => ['schema' => ['$ref' => "#/components/schemas/$schema"]]],
+        ];
+    }
+
+    private function ref(string $class): array
+    {
+        return ['$ref' => '#/components/schemas/'.$this->schemaName($class)];
+    }
+
+    /**
+     * Name a class's component after its short name, or its full name when
+     * another class already has that short name, and build its schema once.
+     */
+    private function schemaName(string $class): string
+    {
+        if (! isset($this->schemaNames[$class])) {
+            $short = (new ReflectionClass($class))->getShortName();
+            $name = in_array($short, $this->schemaNames, true) ? str_replace('\\', '.', $class) : $short;
+
+            // Set the name before building, so self-referencing classes terminate.
+            $this->schemaNames[$class] = preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
+            $this->schemas[$this->schemaNames[$class]] = $this->classSchema($class);
+        }
+
+        return $this->schemaNames[$class];
+    }
+
+    /**
+     * Input classes are described by their constructor, which is what the
+     * validator reads. Other classes are described by their public
+     * properties, which is what Json writes.
+     */
+    private function classSchema(string $class): array|stdClass
+    {
+        if (enum_exists($class)) {
+            $enum = new ReflectionEnum($class);
+            $backing = $enum->isBacked() ? (string) $enum->getBackingType() : null;
+
+            return [
+                'type' => $backing === 'int' ? 'integer' : 'string',
+                'enum' => array_map(fn (UnitEnum $case) => $case instanceof BackedEnum ? $case->value : $case->name, $class::cases()),
+            ];
+        }
+
+        $reflection = new ReflectionClass($class);
+
+        if (is_subclass_of($class, Input::class)) {
+            $members = $reflection->getConstructor()?->getParameters() ?? [];
+        } elseif (is_a($class, JsonSerializable::class, true)) {
+            return new stdClass();
+        } else {
+            $members = array_filter($reflection->getProperties(ReflectionProperty::IS_PUBLIC), fn (ReflectionProperty $property) => ! $property->isStatic());
+        }
+
+        $properties = [];
+        $required = [];
+
+        foreach ($members as $member) {
+            $name = $this->names->for($member);
+            $properties[$name] = $this->memberSchema($member);
+
+            // Output always includes every public property, even when null.
+            if ($member instanceof ReflectionProperty || $this->isRequired($member)) {
+                $required[] = $name;
+            }
+        }
+
+        $schema = ['type' => 'object', 'properties' => $properties ?: new stdClass()];
+
+        if ($required !== []) {
+            $schema['required'] = $required;
+        }
+
+        return $schema;
+    }
+
+    private function isRequired(ReflectionParameter $parameter): bool
+    {
+        return ! $parameter->isDefaultValueAvailable() && ! ($parameter->getType()?->allowsNull() ?? true);
+    }
+
+    private function memberSchema(ReflectionParameter|ReflectionProperty $member): array|stdClass
+    {
+        $type = $member->getType();
+        $isInput = $member instanceof ReflectionParameter;
+
+        if (! $type instanceof ReflectionNamedType || $type->getName() === 'mixed') {
+            return new stdClass();
+        }
+
+        $name = $type->getName();
+        $schema = match (true) {
+            isset(self::SCALARS[$name]) => ['type' => self::SCALARS[$name]],
+            $name === 'array' => $this->arraySchema($member),
+            is_a($name, DateTimeInterface::class, true) => $isInput
+                ? ['type' => 'string', 'anyOf' => [['format' => 'date'], ['format' => 'date-time']]]
+                : ['type' => 'string', 'format' => 'date-time'],
+            class_exists($name) || interface_exists($name) => $this->ref($name),
+            default => null,
+        };
+
+        if ($schema === null) {
+            return new stdClass();
+        }
+
+        $schema = $this->applyRules($schema, $member, $name === 'array');
+
+        if ($type->allowsNull() && $name !== 'null') {
+            $schema = isset($schema['$ref'])
+                ? ['anyOf' => [$schema, ['type' => 'null']]]
+                : ['type' => [...(array) $schema['type'], 'null']] + $schema;
+        }
+
+        if ($isInput && $member->isDefaultValueAvailable()) {
+            $default = $member->getDefaultValue();
+
+            if ($default instanceof UnitEnum) {
+                $schema['default'] = $default instanceof BackedEnum ? $default->value : $default->name;
+            } elseif (! is_object($default)) {
+                $schema['default'] = $default;
+            }
+        }
+
+        return $schema;
+    }
+
+    /**
+     * An untyped array may be a JSON list or object; #[ListOf] makes it a
+     * list of one type.
+     */
+    private function arraySchema(ReflectionParameter|ReflectionProperty $member): array
+    {
+        $list = ($member->getAttributes(ListOf::class)[0] ?? null)?->newInstance();
+
+        if ($list === null) {
+            return ['type' => ['array', 'object']];
+        }
+
+        return ['type' => 'array', 'items' => isset(self::SCALARS[$list->type]) ? ['type' => self::SCALARS[$list->type]] : $this->ref($list->type)];
+    }
+
+    /**
+     * Translate the built-in rules into schema keywords. Custom rules can't
+     * be described, so they're left out.
+     */
+    private function applyRules(array $schema, ReflectionParameter|ReflectionProperty $member, bool $isArray): array
+    {
+        if (! isset($schema['type'])) {
+            return $schema;
+        }
+
+        foreach ($member->getAttributes(Rule::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
+            $rule = $attribute->newInstance();
+
+            if ($rule instanceof Length) {
+                [$min, $max] = $isArray ? ['minItems', 'maxItems'] : ['minLength', 'maxLength'];
+
+                if ($rule->min !== null) {
+                    $schema[$min] = $rule->min;
+                }
+
+                if ($rule->max !== null) {
+                    $schema[$max] = $rule->max;
+                }
+            } elseif ($rule instanceof Min) {
+                $schema['minimum'] = $rule->min;
+            } elseif ($rule instanceof Max) {
+                $schema['maximum'] = $rule->max;
+            } elseif ($rule instanceof Email) {
+                $schema['format'] = 'email';
+            } elseif ($rule instanceof Url) {
+                $schema['format'] = 'uri';
+            } elseif ($rule instanceof Pattern && ($pattern = $this->ecmaPattern($rule->pattern)) !== null) {
+                $schema['pattern'] = $pattern;
+            }
+        }
+
+        return $schema;
+    }
+
+    /**
+     * Strip a PHP regex's delimiters: "/^\d+$/" becomes "^\d+$". Patterns
+     * with flags have no flag-free equivalent in a schema, so they're left out.
+     */
+    private function ecmaPattern(string $pattern): ?string
+    {
+        $closing = ['(' => ')', '{' => '}', '[' => ']', '<' => '>'][$pattern[0]] ?? $pattern[0];
+        $end = strrpos($pattern, $closing);
+
+        if ($end === false || $end === 0 || substr($pattern, $end + 1) !== '') {
+            return null;
+        }
+
+        return substr($pattern, 1, $end - 1);
+    }
+
+    private function operationId(Route $route, string $method, ReflectionFunctionAbstract $function): string
+    {
+        if ($function instanceof ReflectionMethod) {
+            $controller = lcfirst(preg_replace('/Controller$/', '', (new ReflectionClass($function->class))->getShortName()));
+
+            return $function->getName() === '__invoke' ? $controller : $controller.ucfirst($function->getName());
+        }
+
+        $words = preg_split('/[^A-Za-z0-9]+/', $route->uri, -1, PREG_SPLIT_NO_EMPTY);
+
+        return strtolower($method).implode('', array_map('ucfirst', $words));
+    }
+
+    /**
+     * The first line of the action's doc comment.
+     */
+    private function summary(ReflectionFunctionAbstract $function): ?string
+    {
+        foreach (preg_split('/\R/', (string) $function->getDocComment()) as $line) {
+            $line = trim($line, "/* \t");
+
+            if ($line !== '') {
+                return $line[0] === '@' ? null : $line;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Tag operations with the controller's feature folder: App\Users\UserController is "Users".
+     */
+    private function tag(string $class): ?string
+    {
+        $position = strrpos($class, '\\');
+
+        if ($position === false) {
+            return null;
+        }
+
+        $namespace = substr($class, 0, $position);
+
+        return substr($namespace, (int) strrpos($namespace, '\\') + (str_contains($namespace, '\\') ? 1 : 0));
+    }
+}

@@ -5,6 +5,7 @@ namespace Legaci\Core;
 use Closure;
 use InvalidArgumentException;
 use Legaci\Http\Middleware;
+use Legaci\OpenApi\Generator;
 use Legaci\Routing\Router;
 
 class ApplicationBuilder
@@ -19,13 +20,18 @@ class ApplicationBuilder
      * $controllers is a directory inside app/ whose *Controller.php classes
      * declare routes with attributes. $routes is an optional file of routes
      * defined in code. Both get the "api" middleware group and $prefix.
-     * $health registers a GET route that answers {"status": "ok"}.
+     * $health registers a GET route that answers {"status": "ok"}, and
+     * $openapi a GET route that serves the OpenAPI document.
      */
-    public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = ''): static
+    public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = '', ?string $openapi = null): static
     {
-        $this->app->booted(function (Router $router) use ($controllers, $routes, $health, $prefix) {
+        $this->app->booted(function (Router $router) use ($controllers, $routes, $health, $prefix, $openapi) {
             if ($health !== null) {
                 $router->get($health, fn () => ['status' => 'ok'])->name('health');
+            }
+
+            if ($openapi !== null) {
+                $router->get($openapi, fn (Generator $generator) => $generator->generate())->name('openapi');
             }
 
             $router->group(['middleware' => 'api', 'prefix' => $prefix], function (Router $router) use ($controllers, $routes) {

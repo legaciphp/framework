@@ -8,5 +8,6 @@ return Application::configure(basePath: dirname(__DIR__))
         routes: __DIR__.'/../routes/api.php',
         health: '/up',
         prefix: 'v1',
+        openapi: '/openapi.json',
     )
     ->create();

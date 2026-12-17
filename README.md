@@ -104,6 +104,29 @@ Output classes need no base class. Return any object, and its public properties 
 
 By default, JSON fields use the property names as declared. Set `'field_case' => 'snake'` in `config/app.php` to use snake_case for every input and output class, so `$deliverOn` reads and writes `deliver_on`, and validation errors use the same names. `#[Field('zip')]` on a property sets one field's name explicitly. Array keys are data, so they keep their names.
 
+## OpenAPI
+
+Legaci generates an OpenAPI 3.1 document from your routes, so the docs can't drift from the code:
+
+- Input classes become request bodies, or query parameters on GET and DELETE routes.
+- Return types become responses, using the route's status code, or 204 for `void`.
+- Validation rules become schema constraints: `Length` is `minLength` or `minItems`, `Min` is `minimum`, `Email` is `format: email`, and so on.
+- Fields are required exactly when the validator requires them, and names follow `field_case`.
+- Routes that take input also document their 400 and 422 error responses.
+- Each operation is tagged with its feature folder (`App\Users\UserController` is `Users`), named by its route name, and summarised by the first line of the method's doc comment.
+
+Serve it from a route, or export it:
+
+```php
+->withRouting(controllers: __DIR__.'/../app', openapi: '/openapi.json')
+```
+
+```bash
+php legaci openapi:export --output=openapi.json
+```
+
+Some things can't be described from types alone: arrays without `#[ListOf]`, actions without a return type, and custom rules appear as unconstrained schemas.
+
 ## Middleware
 
 ```php

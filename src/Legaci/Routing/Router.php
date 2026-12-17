@@ -18,7 +18,6 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionAttribute;
 use ReflectionClass;
-use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionNamedType;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -212,7 +211,7 @@ class Router
             ->through($this->gatherMiddleware($route))
             ->then(function (Request $request) use ($route, $parameters) {
                 $action = $this->resolveAction($route->action);
-                $result = $this->container->call($action, [...$parameters, ...$this->resolveInputs($action, $request)]);
+                $result = $this->container->call($action, [...$parameters, ...$this->resolveInputs($route, $request)]);
                 $response = $this->toResponse($result);
 
                 if ($route->getStatus() !== null && ! $result instanceof Response) {
@@ -228,13 +227,11 @@ class Router
      *
      * @return array<string, Input>
      */
-    protected function resolveInputs(mixed $action, Request $request): array
+    protected function resolveInputs(Route $route, Request $request): array
     {
-        $action = is_string($action) ? explode('@', $action, 2) : $action;
-        $reflector = is_array($action) ? new ReflectionMethod($action[0], $action[1]) : new ReflectionFunction($action);
         $inputs = [];
 
-        foreach ($reflector->getParameters() as $parameter) {
+        foreach ($route->reflectAction()->getParameters() as $parameter) {
             $type = $parameter->getType();
 
             if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {

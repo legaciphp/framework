@@ -3,6 +3,7 @@
 namespace Legaci\Console;
 
 use Legaci\Console\Commands\MakeControllerCommand;
+use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\RouteListCommand;
 use Legaci\Console\Commands\ServeCommand;
 use Legaci\Core\Application;
@@ -32,6 +33,7 @@ class Kernel
         ServeCommand::class,
         RouteListCommand::class,
         MakeControllerCommand::class,
+        OpenApiExportCommand::class,
     ];
 
     public function __construct(protected Application $app)

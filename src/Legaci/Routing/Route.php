@@ -3,6 +3,9 @@
 namespace Legaci\Routing;
 
 use Closure;
+use ReflectionFunction;
+use ReflectionFunctionAbstract;
+use ReflectionMethod;
 use Symfony\Component\Routing\Route as SymfonyRoute;
 
 class Route
@@ -74,6 +77,29 @@ class Route
     public function getStatus(): ?int
     {
         return $this->status;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function getWheres(): array
+    {
+        return $this->wheres;
+    }
+
+    /**
+     * Reflect the action: a closure, [class, method], "Class@method", or an
+     * invokable class name.
+     */
+    public function reflectAction(): ReflectionFunctionAbstract
+    {
+        $action = $this->action;
+
+        if (is_string($action)) {
+            $action = str_contains($action, '@') ? explode('@', $action, 2) : [$action, '__invoke'];
+        }
+
+        return is_array($action) ? new ReflectionMethod($action[0], $action[1]) : new ReflectionFunction($action);
     }
 
     public function getName(): ?string
