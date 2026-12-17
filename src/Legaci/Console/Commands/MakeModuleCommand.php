@@ -8,7 +8,7 @@ class MakeModuleCommand extends Command
 {
     protected string $signature = 'make:module {name : The module name, such as Billing}';
 
-    protected string $description = 'Create a module in modules/ and add its namespace to composer.json';
+    protected string $description = 'Create a module in modules/, add its namespace to composer.json, and reload the autoloader';
 
     public function handle(): int
     {
@@ -54,9 +54,34 @@ class MakeModuleCommand extends Command
             PHP);
 
         $this->addToAutoload($name);
-        $this->info("Module [$root] created successfully. Run `composer dump-autoload` to load it.");
+
+        // Without this, the next command can't load the new module class.
+        $this->info("Module [$root] created successfully.");
+
+        if (! $this->dumpAutoload()) {
+            $this->comment('Run `composer dump-autoload` to load it: Composer could not be run from here.');
+        }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Regenerate Composer's autoloader with the new namespace. A plain dump,
+     * not an authoritative class map, so classes added later load too.
+     */
+    protected function dumpAutoload(): bool
+    {
+        if (! is_dir($this->app->basePath('vendor/composer'))) {
+            return false;
+        }
+
+        $composer = is_file($phar = $this->app->basePath('composer.phar'))
+            ? escapeshellarg(PHP_BINARY).' '.escapeshellarg($phar)
+            : 'composer';
+
+        exec($composer.' dump-autoload --quiet --no-interaction --working-dir='.escapeshellarg($this->app->basePath()).' 2>&1', $output, $status);
+
+        return $status === 0;
     }
 
     protected function addToAutoload(string $name): void

@@ -91,4 +91,25 @@ class ModulesTest extends TestCase
             'Modules depend on each other in a cycle: Shop -> Billing -> Shop.',
         ], $problems);
     }
+
+    public function test_an_unloadable_module_says_whether_to_map_it_or_dump_the_autoloader(): void
+    {
+        $base = sys_get_temp_dir().'/legaci-ghost-'.bin2hex(random_bytes(4));
+        mkdir("$base/modules/Ghost/src", 0777, true);
+        file_put_contents("$base/modules/Ghost/src/GhostModule.php", "<?php\n\nnamespace Ghost;\n\nfinal class GhostModule extends \\Legaci\\Modules\\Module {}\n");
+        $boot = function () use ($base): string {
+            try {
+                Application::configure($base)->withModules()->create()->bootstrap();
+            } catch (\LogicException $e) {
+                return $e->getMessage();
+            }
+
+            return '';
+        };
+
+        $this->assertStringContainsString('Add "Ghost\\\\": "modules/Ghost/src/" to autoload.psr-4', $boot());
+
+        file_put_contents("$base/composer.json", json_encode(['autoload' => ['psr-4' => ['Ghost\\' => 'modules/Ghost/src/']]]));
+        $this->assertStringContainsString('composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`.', $boot());
+    }
 }

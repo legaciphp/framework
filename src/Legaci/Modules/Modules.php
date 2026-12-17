@@ -42,7 +42,7 @@ final class Modules
             $class = "$name\\{$name}Module";
 
             if (! class_exists($class)) {
-                throw new LogicException("Module class [$class] can't be loaded. Add \"$name\\\\\": \"modules/$name/src/\" to autoload.psr-4 in composer.json and run `composer dump-autoload`.");
+                throw new LogicException($this->unloadable($app, $class, $name, $src));
             }
 
             $this->modules[$name] = $app->register($class);
@@ -57,6 +57,21 @@ final class Modules
                 }
             }
         }
+    }
+
+    /**
+     * Explain why a module class didn't load: its namespace isn't mapped in
+     * composer.json yet, or it is and the autoloader is out of date.
+     */
+    private function unloadable(Application $app, string $class, string $name, string $src): string
+    {
+        $composer = json_decode((string) @file_get_contents($app->basePath('composer.json')), true);
+        $mapped = isset($composer['autoload']['psr-4']["$name\\"]);
+        $path = ltrim(substr($src, strlen($app->basePath())), '\\/').'/';
+
+        return $mapped
+            ? "Module class [$class] can't be loaded: composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`."
+            : "Module class [$class] can't be loaded. Add \"$name\\\\\": \"$path\" to autoload.psr-4 in composer.json and run `composer dump-autoload`.";
     }
 
     /**
