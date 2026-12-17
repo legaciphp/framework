@@ -17,11 +17,14 @@ use Legaci\Console\Commands\TokenCreateCommand;
 use Legaci\Core\Application;
 use Legaci\Modules\Modules;
 use ReflectionClass;
+use Throwable;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Command\Command as SymfonyCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Output\ConsoleOutput;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -60,9 +63,30 @@ class Kernel
 
     public function handle(InputInterface $input, ?OutputInterface $output = null): int
     {
-        $this->app->bootstrap();
+        try {
+            $this->app->bootstrap();
+        } catch (Throwable $e) {
+            return $this->renderBootError($e, $input, $output ?? new ConsoleOutput());
+        }
 
         return $this->getConsole()->run($input, $output);
+    }
+
+    /**
+     * Show an error from booting the app, such as a module that can't load,
+     * the way Symfony Console shows a command's errors: the message in a
+     * block on stderr, with the trace when run with -v.
+     */
+    protected function renderBootError(Throwable $e, InputInterface $input, OutputInterface $output): int
+    {
+        if ($input->hasParameterOption(['-v', '-vv', '-vvv', '--verbose'], true)) {
+            $output->setVerbosity(OutputInterface::VERBOSITY_VERBOSE);
+        }
+
+        (new ConsoleApplication('Legaci', Application::VERSION))
+            ->renderThrowable($e, $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output);
+
+        return SymfonyCommand::FAILURE;
     }
 
     /**

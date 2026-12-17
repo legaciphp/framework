@@ -109,6 +109,12 @@ class ModulesTest extends TestCase
 
         $this->assertStringContainsString('Add "Ghost\\\\": "modules/Ghost/src/" to autoload.psr-4', $boot());
 
+        // The legaci tool shows the same error as a console message and fails.
+        $console = Application::configure($base)->withModules()->create()->make(\Legaci\Console\Kernel::class);
+        $this->assertSame(1, $console->call('list'));
+        $this->assertStringContainsString("Module class [Ghost\\GhostModule] can't be loaded.", $console->output());
+        $this->assertStringNotContainsString('#0 ', $console->output(), 'No stack trace without -v.');
+
         file_put_contents("$base/composer.json", json_encode(['autoload' => ['psr-4' => ['Ghost\\' => 'modules/Ghost/src/']]]));
         $this->assertStringContainsString('composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`.', $boot());
     }
