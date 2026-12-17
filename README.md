@@ -163,7 +163,26 @@ Middleware implements `handle(Request $request, Closure $next, string ...$parame
 
 ## Services
 
-The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method, and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
+The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
+
+## Long-running workers
+
+Legaci runs in [FrankenPHP](https://frankenphp.dev)'s worker mode, where the app boots once and stays in memory to serve many requests. The starter app's `public/index.php` detects worker mode by itself, so on your server you only start FrankenPHP with it as the worker:
+
+```bash
+frankenphp php-server --root public --worker public/index.php
+```
+
+Set `MAX_REQUESTS` to restart each worker after that many requests, as a guard against slow memory leaks in your own code or libraries.
+
+After each request, Legaci forgets the request, forgets services bound with `scoped()`, and restores any config changed at runtime. Singletons stay in memory between requests, so bind anything that holds per-request state as scoped:
+
+```php
+$this->app->scoped(CurrentUser::class);   // one per request
+$this->app->singleton(PriceList::class);  // one per worker, shared by every request
+```
+
+Static properties and `static` variables also survive between requests, so don't keep per-request data in them.
 
 ## The `legaci` tool
 

@@ -54,6 +54,14 @@ class Repository implements ArrayAccess
         }
     }
 
+    /**
+     * Replace every value at once.
+     */
+    public function replace(array $items): void
+    {
+        $this->items = $items;
+    }
+
     public function all(): array
     {
         return $this->items;

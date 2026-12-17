@@ -26,6 +26,9 @@ class Application extends Container
 
     protected bool $bootstrapped = false;
 
+    /** Config as it was once the app booted, restored after each request. */
+    protected ?array $bootedConfig = null;
+
     /** @var list<callable> */
     protected array $bootedCallbacks = [];
 
@@ -87,6 +90,24 @@ class Application extends Container
         }
 
         $this->boot();
+
+        $this->bootedConfig = $config->all();
+    }
+
+    /**
+     * Undo what one request left behind, so a long-running worker serves
+     * the next request from the state the app booted with: forget scoped
+     * instances and the request, and restore config changed at runtime.
+     */
+    public function flushRequestState(): void
+    {
+        $this->forgetScopedInstances();
+        $this->forgetInstance(Request::class);
+
+        // Restore in place: services that hold the repository see it too.
+        if ($this->bootedConfig !== null) {
+            $this->make(Repository::class)->replace($this->bootedConfig);
+        }
     }
 
     public function register(ServiceProvider|string $provider): ServiceProvider

@@ -28,6 +28,9 @@ class Container implements ContainerInterface
     /** @var array<string, string> */
     protected array $aliases = [];
 
+    /** @var list<string> Bindings shared only within one request. */
+    protected array $scoped = [];
+
     /** @var list<string> Classes currently being built, to detect cycles. */
     protected array $buildStack = [];
 
@@ -60,6 +63,30 @@ class Container implements ContainerInterface
     public function singleton(string $abstract, Closure|string|null $concrete = null): void
     {
         $this->bind($abstract, $concrete, true);
+    }
+
+    /**
+     * Share one instance for the rest of the current request. A long-running
+     * worker forgets it after each request, so the next request gets a fresh
+     * one: use it for anything that holds the request, the user, or other
+     * per-request state.
+     */
+    public function scoped(string $abstract, Closure|string|null $concrete = null): void
+    {
+        $this->scoped[] = $this->getAlias($abstract);
+        $this->singleton($abstract, $concrete);
+    }
+
+    public function forgetScopedInstances(): void
+    {
+        foreach ($this->scoped as $abstract) {
+            unset($this->instances[$abstract]);
+        }
+    }
+
+    public function forgetInstance(string $abstract): void
+    {
+        unset($this->instances[$this->getAlias($abstract)]);
     }
 
     public function instance(string $abstract, mixed $instance): mixed

@@ -19,8 +19,10 @@ class Kernel
     }
 
     /**
-     * Turn a request into a response: bootstrap the app, run global middleware,
-     * dispatch to the router, and render any exception as a response.
+     * Turn a request into a response: bootstrap the app (once), run global
+     * middleware, dispatch to the router, and render any exception as a
+     * response. Afterwards the app forgets this request's state, so the same
+     * kernel can serve many requests in a long-running worker.
      */
     public function handle(Request $request): Response
     {
@@ -38,6 +40,8 @@ class Kernel
             $handler->report($e);
 
             return $handler->render($request, $e);
+        } finally {
+            $this->app->flushRequestState();
         }
     }
 }
