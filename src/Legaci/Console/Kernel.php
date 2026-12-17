@@ -5,6 +5,7 @@ namespace Legaci\Console;
 use Legaci\Console\Commands\MakeControllerCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\RouteListCommand;
+use Legaci\Console\Commands\SdkTypeScriptCommand;
 use Legaci\Console\Commands\ServeCommand;
 use Legaci\Core\Application;
 use ReflectionClass;
@@ -34,6 +35,7 @@ class Kernel
         RouteListCommand::class,
         MakeControllerCommand::class,
         OpenApiExportCommand::class,
+        SdkTypeScriptCommand::class,
     ];
 
     public function __construct(protected Application $app)

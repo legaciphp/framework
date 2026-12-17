@@ -127,6 +127,26 @@ php legaci openapi:export --output=openapi.json
 
 Some things can't be described from types alone: arrays without `#[ListOf]`, actions without a return type, and custom rules appear as unconstrained schemas.
 
+## TypeScript client
+
+`php legaci sdk:typescript --output=sdk/client.ts` writes a typed client for your API, generated from the same OpenAPI document. It's one file with no dependencies, uses `fetch`, and runs in browsers, Node, Deno, and Bun:
+
+```ts
+import { Client, ValidationError } from './sdk/client.ts';
+
+const api = new Client({ baseUrl: 'https://api.example.com', headers: { Authorization: `Bearer ${token}` } });
+
+const order = await api.ordersStore({ name: 'Ada', email: 'ada@example.com', address: { postcode: 'SW1A 1AA' }, items: [] });
+
+try {
+    await api.ordersStore({ name: 'A', email: 'nope', address: { postcode: 'x' }, items: [] });
+} catch (e) {
+    if (e instanceof ValidationError) console.log(e.errors); // { name: ['Must be at least 2 characters.'], ... }
+}
+```
+
+Each schema becomes an interface or type, and each route a method named after its route name (`orders.store` is `ordersStore`). Path parameters come first, then the request body, then query parameters. Other error statuses throw `ApiError` with `status` and the parsed `body`.
+
 ## Middleware
 
 ```php
