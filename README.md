@@ -49,6 +49,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
 Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404)` ends a request with a JSON error.
 
+Errors render as `{"message": "..."}`, with `errors` added for invalid input. To give your API its own error format, bind a subclass of `Legaci\Core\Exceptions\Handler` in a service provider and override `render()`. A path no route matches throws `Legaci\Http\Exceptions\NoMatchingRouteException` and a body that isn't valid JSON throws `MalformedJsonException`, so your handler can reword them without matching on messages.
+
 A routes file is optional. Pass `routes: __DIR__.'/../routes/api.php'` and register routes on the `$router` variable it receives.
 
 ## Input and output classes

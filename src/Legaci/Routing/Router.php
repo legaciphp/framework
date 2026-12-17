@@ -7,6 +7,7 @@ use FilesystemIterator;
 use InvalidArgumentException;
 use Legaci\Container\Container;
 use Legaci\Http\Exceptions\HttpException;
+use Legaci\Http\Exceptions\NoMatchingRouteException;
 use Legaci\Http\Input;
 use Legaci\Http\Json;
 use Legaci\Http\Middleware;
@@ -374,7 +375,7 @@ class Router
         try {
             $attributes = $matcher->matchRequest($request);
         } catch (ResourceNotFoundException) {
-            throw new HttpException(404, 'Not Found');
+            throw new NoMatchingRouteException();
         } catch (MethodNotAllowedException $e) {
             throw new HttpException(405, 'Method Not Allowed', ['Allow' => implode(', ', $e->getAllowedMethods())]);
         }
