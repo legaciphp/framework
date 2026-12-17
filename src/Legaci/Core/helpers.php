@@ -2,6 +2,7 @@
 
 use Legaci\Container\Container;
 use Legaci\Http\Exceptions\HttpException;
+use Legaci\Http\Json;
 use Legaci\Http\Request;
 use Legaci\Routing\Router;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -119,11 +120,11 @@ if (! function_exists('request')) {
 
 if (! function_exists('response')) {
     /**
-     * A JSON response: response(['id' => 1], 201).
+     * A JSON response: response(new UserOutput(...), 201).
      */
     function response(mixed $data = null, int $status = 200, array $headers = []): JsonResponse
     {
-        return new JsonResponse($data, $status, $headers);
+        return new JsonResponse(Json::normalize($data), $status, $headers);
     }
 }
 

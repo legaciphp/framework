@@ -5,6 +5,7 @@ namespace Legaci\Core\Exceptions;
 use Legaci\Core\Application;
 use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Request;
+use Legaci\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -45,6 +46,10 @@ class Handler
         $title = Response::$statusTexts[$status] ?? 'Error';
 
         $data = ['message' => $isHttp || $debug ? ($e->getMessage() ?: $title) : 'Server Error'];
+
+        if ($e instanceof ValidationException) {
+            $data['errors'] = $e->errors;
+        }
 
         if ($debug && ! $isHttp) {
             $data += [

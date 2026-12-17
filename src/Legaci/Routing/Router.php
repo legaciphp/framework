@@ -5,18 +5,22 @@ namespace Legaci\Routing;
 use Closure;
 use FilesystemIterator;
 use InvalidArgumentException;
-use JsonSerializable;
 use Legaci\Container\Container;
 use Legaci\Http\Exceptions\HttpException;
+use Legaci\Http\Input;
+use Legaci\Http\Json;
 use Legaci\Http\Middleware;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Attributes\Route as RouteAttribute;
+use Legaci\Validation\Validator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionAttribute;
 use ReflectionClass;
+use ReflectionFunction;
 use ReflectionMethod;
+use ReflectionNamedType;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -164,6 +168,10 @@ class Router
                 if ($definition->name !== null) {
                     $route->name($definition->name);
                 }
+
+                if ($definition->status !== null) {
+                    $route->status($definition->status);
+                }
             }
         }
     }
@@ -202,7 +210,39 @@ class Router
         return (new Pipeline($this->container))
             ->send($request)
             ->through($this->gatherMiddleware($route))
-            ->then(fn () => static::toResponse($this->container->call($this->resolveAction($route->action), $parameters)));
+            ->then(function (Request $request) use ($route, $parameters) {
+                $action = $this->resolveAction($route->action);
+                $result = $this->container->call($action, [...$parameters, ...$this->resolveInputs($action, $request)]);
+                $response = static::toResponse($result);
+
+                if ($route->getStatus() !== null && ! $result instanceof Response) {
+                    $response->setStatusCode($route->getStatus());
+                }
+
+                return $response;
+            });
+    }
+
+    /**
+     * Build and validate the action's Input parameters from the request.
+     *
+     * @return array<string, Input>
+     */
+    protected function resolveInputs(mixed $action, Request $request): array
+    {
+        $action = is_string($action) ? explode('@', $action, 2) : $action;
+        $reflector = is_array($action) ? new ReflectionMethod($action[0], $action[1]) : new ReflectionFunction($action);
+        $inputs = [];
+
+        foreach ($reflector->getParameters() as $parameter) {
+            $type = $parameter->getType();
+
+            if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {
+                $inputs[$parameter->getName()] = $this->container->make(Validator::class)->make($type->getName(), $request->all());
+            }
+        }
+
+        return $inputs;
     }
 
     /**
@@ -223,17 +263,17 @@ class Router
     }
 
     /**
-     * Convert whatever an action returned into a response: arrays and
-     * JSON-serializable objects become JSON, null becomes 204 No Content,
-     * and scalars become plain text.
+     * Convert whatever an action returned into a response: null becomes
+     * 204 No Content, scalars become plain text, and arrays and objects,
+     * such as output classes, become JSON.
      */
     public static function toResponse(mixed $result): Response
     {
         return match (true) {
             $result instanceof Response => $result,
-            is_array($result), $result instanceof JsonSerializable => new JsonResponse($result),
             $result === null => new Response('', Response::HTTP_NO_CONTENT),
-            default => new Response((string) $result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
+            is_scalar($result) => new Response((string) $result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
+            default => new JsonResponse(Json::normalize($result)),
         };
     }
 

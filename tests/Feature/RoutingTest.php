@@ -10,6 +10,7 @@ use Legaci\Http\Request;
 use Legaci\Routing\Router;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Fixtures\Orders\OrderController;
 
 class UserController
 {
@@ -106,6 +107,49 @@ class RoutingTest extends TestCase
         $this->assertSame(405, $wrongMethod->getStatusCode());
         $this->assertSame('POST', $wrongMethod->headers->get('Allow'));
         $this->assertSame(['message' => 'Method Not Allowed'], json_decode($wrongMethod->getContent(), true));
+    }
+
+    public function test_typed_input_is_validated_and_output_classes_become_json(): void
+    {
+        $this->router->registerController(OrderController::class);
+
+        $created = $this->app->make(Kernel::class)->handle(Request::create('/orders', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: json_encode([
+            'name' => 'Ada',
+            'email' => 'ada@example.com',
+            'address' => ['postcode' => 'SW1A 1AA'],
+            'items' => [['sku' => 'BOOK', 'quantity' => 2]],
+            'plan' => 'pro',
+        ])));
+
+        $this->assertSame(201, $created->getStatusCode());
+        $this->assertSame(
+            '{"id":7,"plan":"pro","placedAt":"2026-12-17T09:30:00+00:00","address":{"postcode":"SW1A 1AA","country":"GB"},"tags":[],"meta":{}}',
+            $created->getContent(),
+        );
+
+        $malformed = $this->app->make(Kernel::class)->handle(Request::create('/orders', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '{"name":'));
+
+        $this->assertSame(400, $malformed->getStatusCode());
+
+        $invalid = $this->app->make(Kernel::class)->handle(Request::create('/orders', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '{"name":"Ada"}'));
+
+        $this->assertSame(422, $invalid->getStatusCode());
+        $this->assertSame([
+            'message' => 'The given data was invalid.',
+            'errors' => [
+                'email' => ['This field is required.'],
+                'address' => ['This field is required.'],
+                'items' => ['This field is required.'],
+            ],
+        ], json_decode($invalid->getContent(), true));
+    }
+
+    public function test_query_string_input_is_converted_for_get_routes(): void
+    {
+        $this->router->registerController(OrderController::class);
+
+        $this->assertSame('{"page":3,"plan":"free"}', $this->send('GET', '/orders?page=3&plan=free')->getContent());
+        $this->assertSame(['page' => ['Must be at least 1.']], json_decode($this->send('GET', '/orders?page=0')->getContent(), true)['errors']);
     }
 
     public function test_abort_exceptions_and_empty_results_become_json_responses(): void

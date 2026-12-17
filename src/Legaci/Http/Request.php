@@ -2,6 +2,7 @@
 
 namespace Legaci\Http;
 
+use Legaci\Http\Exceptions\HttpException;
 use Legaci\Routing\Route;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 
@@ -19,14 +20,29 @@ class Request extends SymfonyRequest
 
     /**
      * All input: query string, then form or JSON body, which wins on conflict.
+     *
+     * @throws HttpException 400 when a JSON body is malformed or not an object
      */
     public function all(): array
     {
-        $body = $this->isJson()
-            ? (json_decode($this->getContent(), true) ?: [])
-            : $this->request->all();
+        return array_replace($this->query->all(), $this->isJson() ? $this->json() : $this->request->all());
+    }
 
-        return array_replace($this->query->all(), $body);
+    protected function json(): array
+    {
+        $content = $this->getContent();
+
+        if (trim($content) === '') {
+            return [];
+        }
+
+        $data = json_decode($content, true);
+
+        if (! is_array($data)) {
+            throw new HttpException(400, 'The request body must be a valid JSON object or array.');
+        }
+
+        return $data;
     }
 
     public function input(?string $key = null, mixed $default = null): mixed

@@ -7,8 +7,8 @@ use Attribute;
 #[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
 class Patch extends Route
 {
-    public function __construct(string $uri, ?string $name = null, string|array $middleware = [], array $where = [])
+    public function __construct(string $uri, ?string $name = null, string|array $middleware = [], array $where = [], ?int $status = null)
     {
-        parent::__construct(['PATCH'], $uri, $name, $middleware, $where);
+        parent::__construct(['PATCH'], $uri, $name, $middleware, $where, $status);
     }
 }

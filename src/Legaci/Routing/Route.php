@@ -15,6 +15,8 @@ class Route
     /** @var array<string, string> */
     protected array $wheres = [];
 
+    protected ?int $status = null;
+
     /**
      * @param  list<string>  $methods
      */
@@ -56,6 +58,22 @@ class Route
     public function whereNumber(string ...$names): static
     {
         return $this->where(array_fill_keys($names, '[0-9]+'));
+    }
+
+    /**
+     * The status code for responses built from what the action returns,
+     * such as 201 for an endpoint that creates something.
+     */
+    public function status(int $status): static
+    {
+        $this->status = $status;
+
+        return $this;
+    }
+
+    public function getStatus(): ?int
+    {
+        return $this->status;
     }
 
     public function getName(): ?string

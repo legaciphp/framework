@@ -47,9 +47,58 @@ return Application::configure(basePath: dirname(__DIR__))
     ->create();
 ```
 
-Route parameters and container services are injected by name and type. Actions return arrays or `JsonSerializable` objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404)` ends a request with a JSON error.
+Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404)` ends a request with a JSON error.
 
 A routes file is optional. Pass `routes: __DIR__.'/../routes/api.php'` and register routes on the `$router` variable it receives.
+
+## Input and output classes
+
+An input class describes a request body with its constructor. Type a controller parameter with it, and Legaci builds it from the request and validates it before the method runs:
+
+```php
+use Legaci\Http\Input;
+use Legaci\Validation\Rules\{Email, Length, ListOf};
+
+final class CreateOrderInput implements Input
+{
+    public function __construct(
+        #[Length(min: 2, max: 50)] public string $name,
+        #[Email] public string $email,
+        public AddressInput $address,                                // nested input
+        #[ListOf(LineItemInput::class)] #[Length(min: 1)] public array $items,
+        public Plan $plan = Plan::Free,                               // backed enum
+        public ?DateTimeImmutable $deliverOn = null,                  // ISO 8601
+    ) {
+    }
+}
+
+final class OrderController
+{
+    #[Post('/orders', name: 'orders.store', status: 201)]
+    public function store(CreateOrderInput $order, Orders $orders): OrderOutput
+    {
+        $placed = $orders->place($order);
+
+        return new OrderOutput(id: $placed->id, plan: $placed->plan, placedAt: $placed->createdAt);
+    }
+}
+```
+
+A field is required unless it's nullable or has a default. JSON values must already have the right type, while numbers and booleans sent as strings, as in query strings, are converted. Unknown fields are ignored. The rules are `Length`, `Min`, `Max`, `Email`, `Url`, and `Pattern`; write your own by implementing `Legaci\Validation\Rules\Rule`.
+
+Invalid input ends the request with a 422 response listing every error by field path:
+
+```json
+{
+    "message": "The given data was invalid.",
+    "errors": {
+        "email": ["Must be a valid email address."],
+        "items.1.quantity": ["Must be at least 1."]
+    }
+}
+```
+
+Output classes need no base class. Return any object, and its public properties become JSON: backed enums become their value, dates become ISO 8601 strings, and nested objects and lists convert the same way.
 
 ## Middleware
 

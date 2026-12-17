@@ -16,6 +16,7 @@ class Route
      * @param  list<string>  $methods
      * @param  string|list<string>  $middleware
      * @param  array<string, string>  $where  Parameter patterns, such as ['id' => '[0-9]+']
+     * @param  int|null  $status  Status code for returned data, such as 201
      */
     public function __construct(
         public array $methods,
@@ -23,6 +24,7 @@ class Route
         public ?string $name = null,
         public string|array $middleware = [],
         public array $where = [],
+        public ?int $status = null,
     ) {
     }
 }
