@@ -489,19 +489,25 @@ final class Generator
     }
 
     /**
-     * The first line of the action's doc comment.
+     * The first paragraph of the action's doc comment, joined into one line.
      */
     private function summary(ReflectionFunctionAbstract $function): ?string
     {
+        $words = [];
+
         foreach (preg_split('/\R/', (string) $function->getDocComment()) as $line) {
             $line = trim($line, "/* \t");
 
+            if ($line === '' && $words !== [] || str_starts_with($line, '@')) {
+                break;
+            }
+
             if ($line !== '') {
-                return $line[0] === '@' ? null : $line;
+                $words[] = $line;
             }
         }
 
-        return null;
+        return $words === [] ? null : implode(' ', $words);
     }
 
     /**

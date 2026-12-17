@@ -8,6 +8,12 @@ use Legaci\Routing\Attributes\Post;
 
 final class OrderController
 {
+    /**
+     * Place an order for one or more items, paid
+     * when it ships.
+     *
+     * Prices come from the catalogue, not the request.
+     */
     #[Post('/orders', name: 'orders.store', status: 201)]
     public function store(OrderInput $order): OrderOutput
     {

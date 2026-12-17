@@ -33,6 +33,7 @@ class OpenApiTest extends TestCase
         $store = $this->generate()['paths']['/orders']['post'];
 
         $this->assertSame('orders.store', $store['operationId']);
+        $this->assertSame('Place an order for one or more items, paid when it ships.', $store['summary']);
         $this->assertSame(['Orders'], $store['tags']);
         $this->assertSame(['required' => true, 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/OrderInput']]]], $store['requestBody']);
         $this->assertSame(['201', '400', '422'], array_map('strval', array_keys($store['responses'])));
