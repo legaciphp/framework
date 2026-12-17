@@ -180,25 +180,44 @@ Middleware implements `handle(Request $request, Closure $next, string ...$parame
 
 The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
 
-## Modules
+## Domains and modules
 
-A Legaci app is a set of modules. Each module owns its routes, input and output classes, services, migrations, and tests, and other modules may use only what it publishes. It's still one app and one deploy, but `php legaci modules:check` enforces the boundaries.
+A Legaci app is a set of business domains, and each domain is a set of modules. Each module owns its routes, input and output classes, services, migrations, and tests, and other modules may use only what it publishes. A domain groups related modules, such as Billing and Orders in Commerce, and decides which other domains its modules may depend on. It's still one app and one deploy, but `php legaci modules:check` enforces the boundaries at both levels.
 
 ```text
 my-api/
 ├── app/                     app-wide wiring only, such as the exception handler
 ├── kernel/                  shared foundations any module may use (namespace Kernel\)
-├── modules/
-│   └── Publishing/
-│       ├── src/                 namespace Publishing\
-│       │   ├── PublishingModule.php
-│       │   ├── Contracts/           what other modules may call
-│       │   ├── Events/              what other modules may listen to
-│       │   └── Posts/               a feature: controller, input, output, service
-│       ├── database/migrations/
-│       └── tests/
+├── domains/
+│   ├── Identity/
+│   │   └── Accounts/
+│   └── Content/
+│       ├── ContentDomain.php    optional: prefix, host, middleware, dependsOn
+│       └── Publishing/
+│           ├── src/                 namespace Publishing\
+│           │   ├── PublishingModule.php
+│           │   ├── Contracts/           what other modules may call
+│           │   ├── Events/              what other modules may listen to
+│           │   └── Posts/               a feature: controller, input, output, service
+│           ├── database/migrations/
+│           └── tests/
 └── bootstrap/app.php        ->withModules()
 ```
+
+A domain may declare itself in `domains/<Name>/<Name>Domain.php`, in namespace `Domains\<Name>`. Its prefix, host, and middleware apply to every module in it, in front of each module's own:
+
+```php
+namespace Domains\Content;
+
+final class ContentDomain extends Domain
+{
+    protected string $prefix = '/content';          // /content/publishing/posts
+    protected ?string $host = null;                 // or serve the whole domain on 'cms.example.com'
+    protected array $dependsOn = [IdentityDomain::class];
+}
+```
+
+A domain without a class has no prefix and depends on no other domain. Module names are namespaces, so each must be unique across domains.
 
 A module declares itself in one class:
 
@@ -219,18 +238,19 @@ final class PublishingModule extends Module
 }
 ```
 
-`->withModules()` in `bootstrap/app.php` finds every `modules/<Name>/src/<Name>Module.php`. Legaci then discovers each module's controllers under its prefix and host, runs its migrations with everyone else's in file name order, picks up its commands from `src/Console/Commands`, and tags its operations in the OpenAPI document with the module's name.
+`->withModules()` in `bootstrap/app.php` finds every `domains/<Domain>/<Name>/src/<Name>Module.php`. Legaci then discovers each module's controllers under its domain's and its own prefix and host, runs its migrations with everyone else's in file name order, picks up its commands from `src/Console/Commands`, and tags its operations in the OpenAPI document with the module's name.
 
 `modules:check` reads the source without running it, and fails when:
 
 - a module uses another module's classes outside `Contracts\` and `Events\`
 - a module uses another's `Contracts\` without listing it in `$dependsOn`
+- a module depends on a module in another domain that its domain doesn't list in `$dependsOn`
 - `kernel/` uses any module
-- dependencies form a cycle
+- modules or domains depend on each other in a cycle
 
-Events let a module react to another without depending on it. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
+Events let a module react to another without depending on it, across domains too. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
 
-`php legaci make:module Billing` creates a module and adds its namespace to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
+`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain and adds its namespace to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
 
 ## Database
 

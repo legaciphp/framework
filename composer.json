@@ -29,9 +29,10 @@
         "psr-4": {
             "Tests\\": "tests/",
             "App\\": "tests/Fixtures/app/app/",
-            "Accounts\\": "tests/Fixtures/modular/modules/Accounts/src/",
-            "Publishing\\": "tests/Fixtures/modular/modules/Publishing/src/",
-            "Admin\\": "tests/Fixtures/modular/modules/Admin/src/"
+            "Accounts\\": "tests/Fixtures/modular/domains/Identity/Accounts/src/",
+            "Publishing\\": "tests/Fixtures/modular/domains/Content/Publishing/src/",
+            "Admin\\": "tests/Fixtures/modular/domains/Backoffice/Admin/src/",
+            "Domains\\": "tests/Fixtures/modular/domains/"
         }
     },
     "extra": {

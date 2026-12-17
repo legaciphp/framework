@@ -7,13 +7,20 @@ use Legaci\Events\Events;
 use LogicException;
 
 /**
- * The app's modules, found in modules/<Name>/src/<Name>Module.php. Enabled
- * by ->withModules() in bootstrap/app.php.
+ * The app's domains and their modules, found in
+ * domains/<Domain>/<Module>/src/<Module>Module.php. Enabled by
+ * ->withModules() in bootstrap/app.php.
  */
 final class Modules
 {
     /** @var array<string, Module> By name, in name order. */
     private array $modules = [];
+
+    /** @var array<string, Domain> By name, in name order. */
+    private array $domains = [];
+
+    /** @var array<string, string> Module name to its domain's name. */
+    private array $domainOf = [];
 
     public function __construct(private string $directory)
     {
@@ -25,28 +32,45 @@ final class Modules
     }
 
     /**
-     * Find every module, register it with the app, and subscribe its listeners.
+     * Find every domain and module, register the modules with the app, and
+     * subscribe their listeners.
      */
     public function load(Application $app): void
     {
-        $roots = glob($this->directory.'/*/src', GLOB_ONLYDIR) ?: [];
-        sort($roots);
+        $roots = glob($this->directory.'/*/*/src', GLOB_ONLYDIR) ?: [];
+        usort($roots, fn (string $a, string $b) => strcmp(basename(dirname($a)), basename(dirname($b))));
+
+        $found = [];
 
         foreach ($roots as $src) {
             $name = basename(dirname($src));
+            $domain = basename(dirname($src, 2));
 
             if (! is_file("$src/{$name}Module.php")) {
                 continue;
             }
 
+            if (isset($this->domainOf[$name])) {
+                throw new LogicException("Module [$name] is in both the {$this->domainOf[$name]} and $domain domains. Module names are namespaces, so each must be unique.");
+            }
+
+            $this->domainOf[$name] = $domain;
+            $found[$name] = $src;
+        }
+
+        foreach ($found as $name => $src) {
+            $this->domains[$this->domainOf[$name]] ??= $this->domain($app, $this->domainOf[$name]);
+
             $class = "$name\\{$name}Module";
 
             if (! class_exists($class)) {
-                throw new LogicException($this->unloadable($app, $class, $name, $src));
+                throw new LogicException($this->unloadable($app, "Module class [$class]", "$name\\", $src));
             }
 
             $this->modules[$name] = $app->register($class);
         }
+
+        ksort($this->domains);
 
         $events = $app->make(Events::class);
 
@@ -60,18 +84,53 @@ final class Modules
     }
 
     /**
-     * Explain why a module class didn't load: its namespace isn't mapped in
+     * The domain's Domains\<Name>\<Name>Domain class when it has one.
+     */
+    private function domain(Application $app, string $name): Domain
+    {
+        if (! is_file("{$this->directory}/$name/{$name}Domain.php")) {
+            return new Domain($name);
+        }
+
+        $class = "Domains\\$name\\{$name}Domain";
+
+        if (! class_exists($class)) {
+            throw new LogicException($this->unloadable($app, "Domain class [$class]", 'Domains\\', $this->directory));
+        }
+
+        return new $class($name);
+    }
+
+    /**
+     * Explain why a class didn't load: its namespace isn't mapped in
      * composer.json yet, or it is and the autoloader is out of date.
      */
-    private function unloadable(Application $app, string $class, string $name, string $src): string
+    private function unloadable(Application $app, string $what, string $namespace, string $directory): string
     {
         $composer = json_decode((string) @file_get_contents($app->basePath('composer.json')), true);
-        $mapped = isset($composer['autoload']['psr-4']["$name\\"]);
-        $path = ltrim(substr($src, strlen($app->basePath())), '\\/').'/';
+        $mapped = isset($composer['autoload']['psr-4'][$namespace]);
+        $path = ltrim(substr($directory, strlen($app->basePath())), '\\/').'/';
+        $key = str_replace('\\', '\\\\', $namespace);
 
         return $mapped
-            ? "Module class [$class] can't be loaded: composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`."
-            : "Module class [$class] can't be loaded. Add \"$name\\\\\": \"$path\" to autoload.psr-4 in composer.json and run `composer dump-autoload`.";
+            ? "$what can't be loaded: composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`."
+            : "$what can't be loaded. Add \"$key\": \"$path\" to autoload.psr-4 in composer.json and run `composer dump-autoload`.";
+    }
+
+    /**
+     * @return array<string, Domain>
+     */
+    public function domains(): array
+    {
+        return $this->domains;
+    }
+
+    /**
+     * The domain a module is in.
+     */
+    public function domainOf(Module $module): Domain
+    {
+        return $this->domains[$this->domainOf[$module->name()]];
     }
 
     /**

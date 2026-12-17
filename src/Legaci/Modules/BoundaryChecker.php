@@ -11,8 +11,9 @@ use RecursiveIteratorIterator;
  * Checks that modules use each other only through what they publish. A
  * module may use another module's Events\ classes and its <Name>Module
  * class freely, its Contracts\ classes only after listing it in $dependsOn,
- * and nothing else. kernel/ may use no module, and dependencies may not
- * form a cycle.
+ * and nothing else. A module may depend on a module in another domain only
+ * when its domain lists that domain. kernel/ may use no module, and neither
+ * modules nor domains may depend on each other in a cycle.
  *
  * It reads class names from the source (imports, qualified names, and
  * fully qualified names), so it needs no running app and loads no code.
@@ -20,20 +21,42 @@ use RecursiveIteratorIterator;
 final class BoundaryChecker
 {
     /**
-     * @param  array<string, array{path: string, dependsOn: list<string>}>  $modules  By module name, which is also its namespace
+     * @param  array<string, array{path: string, dependsOn: list<string>, domain?: string}>  $modules  By module name, which is also its namespace
      * @param  string|null  $kernel  The kernel/ directory
+     * @param  array<string, list<string>>  $domains  Each domain's name to the domains it depends on
      * @return list<string> One message per problem, each starting with "file:line: " when it has one
      */
-    public function check(array $modules, ?string $kernel = null): array
+    public function check(array $modules, ?string $kernel = null, array $domains = []): array
     {
         $problems = [];
+
+        foreach ($domains as $name => $dependsOn) {
+            foreach ($dependsOn as $dependency) {
+                if (! isset($domains[$dependency])) {
+                    $problems[] = "The $name domain depends on $dependency, which isn't a domain.";
+                }
+            }
+        }
 
         foreach ($modules as $name => $module) {
             foreach ($module['dependsOn'] as $dependency) {
                 if (! isset($modules[$dependency])) {
                     $problems[] = "$name depends on $dependency, which isn't a module.";
+
+                    continue;
+                }
+
+                $from = $module['domain'] ?? null;
+                $to = $modules[$dependency]['domain'] ?? null;
+
+                if ($from !== $to && ! in_array($to, $domains[$from] ?? [], true)) {
+                    $problems[] = "$name depends on $dependency, but the $from domain doesn't list the $to domain in \$dependsOn.";
                 }
             }
+        }
+
+        foreach ($this->cycles(array_map(fn (array $dependsOn) => ['dependsOn' => $dependsOn], $domains)) as $cycle) {
+            $problems[] = 'Domains depend on each other in a cycle: '.implode(' -> ', $cycle).'.';
         }
 
         foreach ($this->cycles($modules) as $cycle) {

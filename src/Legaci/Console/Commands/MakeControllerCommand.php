@@ -3,6 +3,7 @@
 namespace Legaci\Console\Commands;
 
 use Legaci\Console\Command;
+use Legaci\Modules\Modules;
 
 class MakeControllerCommand extends Command
 {
@@ -21,9 +22,11 @@ class MakeControllerCommand extends Command
         // A first segment that names a module puts the controller in that module.
         $module = strstr($name, '/', true);
 
-        if ($module !== false && is_dir($this->app->basePath("modules/$module/src"))) {
+        $found = $module === false || ! $this->app->bound(Modules::class) ? null : $this->app->make(Modules::class)->get($module);
+
+        if ($found !== null) {
             $name = substr($name, strlen($module) + 1);
-            $path = $this->app->basePath("modules/$module/src/$name.php");
+            $path = $found->path("src/$name.php");
             $root = $module;
         } else {
             $path = $this->app->path("$name.php");

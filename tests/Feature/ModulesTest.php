@@ -11,9 +11,11 @@ use Legaci\OpenApi\Generator;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Boots tests/Fixtures/modular: Accounts (prefix /accounts), Publishing
- * (prefix /publishing, depends on Accounts, listens to its UserRenamed
- * event), and Admin (served only on admin.example.test).
+ * Boots tests/Fixtures/modular, three domains with one module each:
+ * Identity/Accounts (prefix /accounts), Content/Publishing (domain prefix
+ * /content, module prefix /publishing, depends on Accounts, listens to its
+ * UserRenamed event), and Backoffice/Admin (the domain is served only on
+ * admin.example.test).
  */
 class ModulesTest extends TestCase
 {
@@ -35,7 +37,8 @@ class ModulesTest extends TestCase
     {
         $this->assertSame([200, ['id' => 7]], $this->send('GET', '/accounts/users/7'));
         $this->assertSame(404, $this->send('GET', '/users/7')[0]);
-        $this->assertSame([200, ['id' => 3, 'author' => 'user 1']], $this->send('GET', '/publishing/posts/3'));
+        $this->assertSame([200, ['id' => 3, 'author' => 'user 1']], $this->send('GET', '/content/publishing/posts/3'));
+        $this->assertSame(404, $this->send('GET', '/publishing/posts/3')[0], 'The domain prefix comes first.');
 
         $this->assertSame([200, ['admin' => true]], $this->send('GET', '/dashboard', 'admin.example.test'));
         $this->assertSame(404, $this->send('GET', '/dashboard')[0]);
@@ -46,7 +49,7 @@ class ModulesTest extends TestCase
         $this->assertSame(204, $this->send('POST', '/accounts/users/7/rename/ada')[0]);
         $this->assertSame(204, $this->send('POST', '/accounts/users/8/rename/grace')[0]);
 
-        $this->assertSame([200, ['7:ada', '8:grace']], $this->send('GET', '/publishing/renames'));
+        $this->assertSame([200, ['7:ada', '8:grace']], $this->send('GET', '/content/publishing/renames'));
     }
 
     public function test_openapi_tags_operations_with_their_module_and_migrations_include_modules(): void
@@ -55,7 +58,7 @@ class ModulesTest extends TestCase
         $document = $this->app->make(Generator::class)->generate();
 
         $this->assertSame(['Accounts'], $document['paths']['/accounts/users/{id}']['get']['tags']);
-        $this->assertSame(['Publishing'], $document['paths']['/publishing/posts/{id}']['get']['tags']);
+        $this->assertSame(['Publishing'], $document['paths']['/content/publishing/posts/{id}']['get']['tags']);
 
         config(['database' => ['driver' => 'sqlite', 'database' => ':memory:']]);
         $this->assertSame(['2026_12_17_000001_create_accounts'], $this->app->make(Migrator::class)->run());
@@ -92,11 +95,54 @@ class ModulesTest extends TestCase
         ], $problems);
     }
 
+    public function test_a_module_may_depend_across_domains_only_when_its_domain_does(): void
+    {
+        $module = fn (string $domain, array $dependsOn = []) => ['path' => '/nonexistent', 'dependsOn' => $dependsOn, 'domain' => $domain];
+
+        $problems = (new BoundaryChecker())->check([
+            'Orders' => $module('Commerce', ['Billing', 'Accounts']),
+            'Billing' => $module('Commerce'),
+            'Accounts' => $module('Identity'),
+            'Posts' => $module('Content', ['Orders']),
+        ], null, ['Commerce' => ['Identity'], 'Identity' => [], 'Content' => ['Marketing']]);
+
+        $this->assertSame([
+            'The Content domain depends on Marketing, which isn\'t a domain.',
+            'Posts depends on Orders, but the Content domain doesn\'t list the Commerce domain in $dependsOn.',
+        ], $problems);
+
+        $this->assertSame(
+            ['Domains depend on each other in a cycle: Commerce -> Identity -> Commerce.'],
+            (new BoundaryChecker())->check([], null, ['Commerce' => ['Identity'], 'Identity' => ['Commerce']]),
+        );
+    }
+
+    public function test_the_fixture_app_respects_its_domain_boundaries(): void
+    {
+        $console = $this->app->make(\Legaci\Console\Kernel::class);
+
+        $this->assertSame(0, $console->call('modules:check'), $console->output());
+    }
+
+    public function test_module_names_must_be_unique_across_domains(): void
+    {
+        $base = sys_get_temp_dir().'/legaci-twins-'.bin2hex(random_bytes(4));
+
+        foreach (['Commerce', 'Identity'] as $domain) {
+            mkdir("$base/domains/$domain/Users/src", 0777, true);
+            file_put_contents("$base/domains/$domain/Users/src/UsersModule.php", '<?php');
+        }
+
+        $this->expectExceptionMessage('Module [Users] is in both the Commerce and Identity domains.');
+
+        Application::configure($base)->withModules()->create()->bootstrap();
+    }
+
     public function test_an_unloadable_module_says_whether_to_map_it_or_dump_the_autoloader(): void
     {
         $base = sys_get_temp_dir().'/legaci-ghost-'.bin2hex(random_bytes(4));
-        mkdir("$base/modules/Ghost/src", 0777, true);
-        file_put_contents("$base/modules/Ghost/src/GhostModule.php", "<?php\n\nnamespace Ghost;\n\nfinal class GhostModule extends \\Legaci\\Modules\\Module {}\n");
+        mkdir("$base/domains/Lab/Ghost/src", 0777, true);
+        file_put_contents("$base/domains/Lab/Ghost/src/GhostModule.php", "<?php\n\nnamespace Ghost;\n\nfinal class GhostModule extends \\Legaci\\Modules\\Module {}\n");
         $boot = function () use ($base): string {
             try {
                 Application::configure($base)->withModules()->create()->bootstrap();
@@ -107,7 +153,7 @@ class ModulesTest extends TestCase
             return '';
         };
 
-        $this->assertStringContainsString('Add "Ghost\\\\": "modules/Ghost/src/" to autoload.psr-4', $boot());
+        $this->assertStringContainsString('Add "Ghost\\\\": "domains/Lab/Ghost/src/" to autoload.psr-4', $boot());
 
         // The legaci tool shows the same error as a console message and fails.
         $console = Application::configure($base)->withModules()->create()->make(\Legaci\Console\Kernel::class);
@@ -115,7 +161,7 @@ class ModulesTest extends TestCase
         $this->assertStringContainsString("Module class [Ghost\\GhostModule] can't be loaded.", $console->output());
         $this->assertStringNotContainsString('#0 ', $console->output(), 'No stack trace without -v.');
 
-        file_put_contents("$base/composer.json", json_encode(['autoload' => ['psr-4' => ['Ghost\\' => 'modules/Ghost/src/']]]));
+        file_put_contents("$base/composer.json", json_encode(['autoload' => ['psr-4' => ['Ghost\\' => 'domains/Lab/Ghost/src/']]]));
         $this->assertStringContainsString('composer.json maps it, but the autoloader is out of date. Run `composer dump-autoload`.', $boot());
     }
 }

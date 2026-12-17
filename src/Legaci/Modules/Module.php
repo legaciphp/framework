@@ -6,9 +6,10 @@ use Legaci\Support\ServiceProvider;
 use ReflectionClass;
 
 /**
- * Declares a module: one class at modules/<Name>/src/<Name>Module.php, in
- * namespace <Name>. Its controllers are discovered under src/ and served
- * under $prefix (and only on $host when set); register() binds its services.
+ * Declares a module: one class at domains/<Domain>/<Name>/src/<Name>Module.php,
+ * in namespace <Name>. Its controllers are discovered under src/ and served
+ * under its domain's prefix and then $prefix (and only on $host, or its
+ * domain's host, when set); register() binds its services.
  *
  *     final class PublishingModule extends Module
  *     {
@@ -20,7 +21,9 @@ use ReflectionClass;
  *     }
  *
  * Other modules may use only its Contracts\ classes, and only after listing
- * it in $dependsOn, and its Events\ classes, which need no dependency.
+ * it in $dependsOn, and its Events\ classes, which need no dependency. A
+ * module in another domain may depend on it only when that domain lists
+ * this module's domain in its own $dependsOn.
  */
 abstract class Module extends ServiceProvider
 {

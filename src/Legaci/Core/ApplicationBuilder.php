@@ -50,11 +50,15 @@ class ApplicationBuilder
                     $router->group([], $routes);
                 }
 
-                foreach ($this->app->bound(Modules::class) ? $this->app->make(Modules::class)->all() : [] as $module) {
-                    $router->group(
+                $modules = $this->app->bound(Modules::class) ? $this->app->make(Modules::class) : null;
+
+                foreach ($modules?->all() ?? [] as $module) {
+                    $domain = $modules->domainOf($module);
+
+                    $router->group(['prefix' => $domain->prefix(), 'host' => $domain->host(), 'middleware' => $domain->middleware()], fn (Router $router) => $router->group(
                         ['prefix' => $module->prefix(), 'host' => $module->host(), 'middleware' => $module->middleware()],
                         fn (Router $router) => $router->discover($module->path('src'), $module->namespace()),
-                    );
+                    ));
                 }
             });
         });
@@ -63,12 +67,13 @@ class ApplicationBuilder
     }
 
     /**
-     * Build the app from modules: each folder in $directory (default
-     * modules/) with a src/<Name>Module.php class.
+     * Build the app from domains and their modules: each folder in
+     * $directory (default domains/) is a domain, and each folder inside it
+     * with a src/<Name>Module.php class is a module.
      */
     public function withModules(?string $directory = null): static
     {
-        $this->app->instance(Modules::class, new Modules(rtrim($directory ?? $this->app->basePath('modules'), '\\/')));
+        $this->app->instance(Modules::class, new Modules(rtrim($directory ?? $this->app->basePath('domains'), '\\/')));
 
         return $this;
     }

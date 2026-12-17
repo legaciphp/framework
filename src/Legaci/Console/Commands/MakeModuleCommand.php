@@ -3,20 +3,30 @@
 namespace Legaci\Console\Commands;
 
 use Legaci\Console\Command;
+use Legaci\Modules\Modules;
 
 class MakeModuleCommand extends Command
 {
-    protected string $signature = 'make:module {name : The module name, such as Billing}';
+    protected string $signature = 'make:module {name : The domain and module, such as Commerce/Billing}';
 
-    protected string $description = 'Create a module in modules/, add its namespace to composer.json, and reload the autoloader';
+    protected string $description = 'Create a module in a domain in domains/, add its namespace to composer.json, and reload the autoloader';
 
     public function handle(): int
     {
-        $name = ucfirst(preg_replace('/[^A-Za-z0-9]/', '', $this->argument('name')));
-        $root = $this->app->basePath("modules/$name");
+        $parts = array_map(fn (string $part) => ucfirst(preg_replace('/[^A-Za-z0-9]/', '', $part)), explode('/', str_replace('\\', '/', $this->argument('name'))));
 
-        if ($name === '' || is_dir($root)) {
-            $this->error($name === '' ? 'Give the module a name, such as Billing.' : "Module [$root] already exists.");
+        if (count($parts) !== 2 || in_array('', $parts, true)) {
+            $this->error('Name the domain and the module, such as Commerce/Billing.');
+
+            return self::FAILURE;
+        }
+
+        [$domain, $name] = $parts;
+        $existing = $this->app->bound(Modules::class) ? $this->app->make(Modules::class)->get($name) : null;
+        $root = $this->app->basePath("domains/$domain/$name");
+
+        if ($existing !== null || is_dir($root)) {
+            $this->error('Module ['.($existing?->path() ?? $root).'] already exists. Module names are namespaces, so each must be unique across domains.');
 
             return self::FAILURE;
         }
@@ -53,7 +63,7 @@ class MakeModuleCommand extends Command
 
             PHP);
 
-        $this->addToAutoload($name);
+        $this->addToAutoload($domain, $name);
 
         // Without this, the next command can't load the new module class.
         $this->info("Module [$root] created successfully.");
@@ -84,7 +94,7 @@ class MakeModuleCommand extends Command
         return $status === 0;
     }
 
-    protected function addToAutoload(string $name): void
+    protected function addToAutoload(string $domain, string $name): void
     {
         $path = $this->app->basePath('composer.json');
 
@@ -93,8 +103,8 @@ class MakeModuleCommand extends Command
         }
 
         $composer = json_decode(file_get_contents($path), true);
-        $composer['autoload']['psr-4']["$name\\"] = "modules/$name/src/";
-        $composer['autoload-dev']['psr-4']["$name\\Tests\\"] = "modules/$name/tests/";
+        $composer['autoload']['psr-4']["$name\\"] = "domains/$domain/$name/src/";
+        $composer['autoload-dev']['psr-4']["$name\\Tests\\"] = "domains/$domain/$name/tests/";
 
         file_put_contents($path, json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
     }

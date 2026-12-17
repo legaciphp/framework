@@ -3,6 +3,7 @@
 namespace Legaci\Console\Commands;
 
 use Legaci\Console\Command;
+use Legaci\Modules\Modules;
 
 class MakeMigrationCommand extends Command
 {
@@ -14,13 +15,15 @@ class MakeMigrationCommand extends Command
     {
         $name = trim(preg_replace('/[^a-z0-9]+/', '_', strtolower($this->argument('name'))), '_');
         $module = $this->option('module');
-        $directory = $this->app->basePath(($module === null ? '' : "modules/$module/").'database/migrations');
+        $found = $module === null || ! $this->app->bound(Modules::class) ? null : $this->app->make(Modules::class)->get($module);
 
-        if ($module !== null && ! is_dir($this->app->basePath("modules/$module/src"))) {
+        if ($module !== null && $found === null) {
             $this->error("No module named [$module].");
 
             return self::FAILURE;
         }
+
+        $directory = $found?->path('database/migrations') ?? $this->app->basePath('database/migrations');
         $path = $directory.'/'.gmdate('Y_m_d_His')."_$name.sql";
 
         if (! is_dir($directory)) {
