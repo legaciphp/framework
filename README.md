@@ -147,6 +147,8 @@ try {
 
 Each schema becomes an interface or type, and each route a method named after its route name (`orders.store` is `ordersStore`). Path parameters come first, then the request body, then query parameters. Other error statuses throw `ApiError` with `status` and the parsed `body`.
 
+Date-time fields in responses arrive as `Date` objects, including inside nested objects and lists. Date fields in input accept a `Date`, sent as an ISO 8601 string in UTC, or a string. For a date-only field, such as a delivery day, send a string like `'2026-12-24'`: a `Date` made at local midnight can fall on the previous day in UTC.
+
 ## Middleware
 
 ```php

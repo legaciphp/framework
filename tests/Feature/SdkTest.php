@@ -37,13 +37,15 @@ class SdkTest extends TestCase
               plan?: Plan;
               note?: string | null;
               gift?: boolean;
-              deliver_on?: string | null;
+              deliver_on?: Date | string | null;
               flags?: Priority[];
             }
             TS, $code);
         $this->assertStringContainsString('export type Plan = "free" | "pro";', $code);
         $this->assertStringContainsString('export type Priority = 1 | 2;', $code);
-        $this->assertStringContainsString('  placed_at: string;', $code);
+        $this->assertStringContainsString('  placed_at: Date;', $code);
+        // Only output date-times are revived; schemas without dates are left out.
+        $this->assertStringContainsString('const shapes: { readonly [schema: string]: Shape } = {"OrderOutput":{"fields":{"placed_at":"date"}}};', $code);
     }
 
     public function test_operations_become_typed_client_methods(): void
@@ -51,7 +53,7 @@ class SdkTest extends TestCase
         $code = $this->generate();
 
         $this->assertStringContainsString(
-            "  async ordersStore(body: OrderInput): Promise<OrderOutput> {\n    return this.#send<OrderOutput>('POST', `/orders`, { body });",
+            "  async ordersStore(body: OrderInput): Promise<OrderOutput> {\n    return this.#send<OrderOutput>('POST', `/orders`, { body }, {\"ref\":\"OrderOutput\"});",
             $code,
         );
         $this->assertStringContainsString(
