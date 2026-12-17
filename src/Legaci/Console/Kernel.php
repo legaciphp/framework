@@ -4,7 +4,9 @@ namespace Legaci\Console;
 
 use Legaci\Console\Commands\MakeControllerCommand;
 use Legaci\Console\Commands\MakeMigrationCommand;
+use Legaci\Console\Commands\MakeModuleCommand;
 use Legaci\Console\Commands\MigrateCommand;
+use Legaci\Console\Commands\ModulesCheckCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\OptimizeClearCommand;
 use Legaci\Console\Commands\OptimizeCommand;
@@ -13,6 +15,7 @@ use Legaci\Console\Commands\SdkTypeScriptCommand;
 use Legaci\Console\Commands\ServeCommand;
 use Legaci\Console\Commands\TokenCreateCommand;
 use Legaci\Core\Application;
+use Legaci\Modules\Modules;
 use ReflectionClass;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Command\Command as SymfonyCommand;
@@ -23,8 +26,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Runs the `legaci` command-line tool on Symfony Console. Commands come from
- * the framework, from app/Console/Commands (discovered automatically), and
- * from service providers that call add().
+ * the framework, from app/Console/Commands and each module's
+ * src/Console/Commands (discovered automatically), and from service
+ * providers that call add().
  */
 class Kernel
 {
@@ -46,6 +50,8 @@ class Kernel
         MigrateCommand::class,
         MakeMigrationCommand::class,
         TokenCreateCommand::class,
+        MakeModuleCommand::class,
+        ModulesCheckCommand::class,
     ];
 
     public function __construct(protected Application $app)
@@ -115,11 +121,19 @@ class Kernel
     {
         $commands = [];
 
-        foreach (glob($this->app->path('Console/Commands/*.php')) ?: [] as $file) {
-            $class = 'App\\Console\\Commands\\'.basename($file, '.php');
+        $folders = [[$this->app->path('Console/Commands'), 'App']];
 
-            if (class_exists($class) && is_subclass_of($class, SymfonyCommand::class) && (new ReflectionClass($class))->isInstantiable()) {
-                $commands[] = $class;
+        foreach ($this->app->bound(Modules::class) ? $this->app->make(Modules::class)->all() : [] as $module) {
+            $folders[] = [$module->path('src/Console/Commands'), $module->namespace()];
+        }
+
+        foreach ($folders as [$folder, $namespace]) {
+            foreach (glob($folder.'/*.php') ?: [] as $file) {
+                $class = $namespace.'\\Console\\Commands\\'.basename($file, '.php');
+
+                if (class_exists($class) && is_subclass_of($class, SymfonyCommand::class) && (new ReflectionClass($class))->isInstantiable()) {
+                    $commands[] = $class;
+                }
             }
         }
 

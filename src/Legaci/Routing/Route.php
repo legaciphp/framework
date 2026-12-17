@@ -20,6 +20,8 @@ class Route
 
     protected ?int $status = null;
 
+    protected ?string $host = null;
+
     /**
      * @param  list<string>  $methods
      */
@@ -72,6 +74,21 @@ class Route
         $this->status = $status;
 
         return $this;
+    }
+
+    /**
+     * Match the route only on this host, such as "admin.example.com".
+     */
+    public function host(?string $host): static
+    {
+        $this->host = $host;
+
+        return $this;
+    }
+
+    public function getHost(): ?string
+    {
+        return $this->host;
     }
 
     public function getStatus(): ?int
@@ -137,6 +154,6 @@ class Route
 
         $methods = in_array('GET', $this->methods, true) ? [...$this->methods, 'HEAD'] : $this->methods;
 
-        return new SymfonyRoute($path, $defaults, $this->wheres, methods: array_unique($methods));
+        return new SymfonyRoute($path, $defaults, $this->wheres, host: $this->host ?? '', methods: array_unique($methods));
     }
 }

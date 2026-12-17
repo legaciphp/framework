@@ -5,6 +5,9 @@ namespace Legaci\Core;
 use Legaci\Auth\AuthServiceProvider;
 use Legaci\Config\Repository;
 use Legaci\Database\DatabaseServiceProvider;
+use Legaci\Events\Events;
+use Legaci\Modules\Modules;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Container\Container;
 use Legaci\Container\Resettable;
@@ -56,6 +59,8 @@ class Application extends Container
         $this->alias(Repository::class, 'config');
         $this->singleton(HttpKernel::class);
         $this->singleton(ConsoleKernel::class);
+        $this->singleton(Events::class);
+        $this->alias(Events::class, EventDispatcherInterface::class);
 
         $this->register(RoutingServiceProvider::class);
         $this->register(DatabaseServiceProvider::class);
@@ -72,7 +77,8 @@ class Application extends Container
     }
 
     /**
-     * Load .env and config files, register configured providers, and boot.
+     * Load .env and config files, register configured providers and
+     * modules, and boot.
      */
     public function bootstrap(): void
     {
@@ -97,6 +103,10 @@ class Application extends Container
             foreach (require $providers as $provider) {
                 $this->register($provider);
             }
+        }
+
+        if ($this->bound(Modules::class)) {
+            $this->make(Modules::class)->load($this);
         }
 
         $this->boot();

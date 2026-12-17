@@ -2,6 +2,8 @@
 
 namespace Legaci\Database;
 
+use Legaci\Modules\Module;
+use Legaci\Modules\Modules;
 use Legaci\Support\ServiceProvider;
 
 class DatabaseServiceProvider extends ServiceProvider
@@ -23,6 +25,12 @@ class DatabaseServiceProvider extends ServiceProvider
             $app->make('config')->get('database') ?? self::DEFAULTS + ['database' => $app->storagePath('database.sqlite')],
         ));
         $this->app->alias(Connection::class, 'db');
-        $this->app->bind(Migrator::class, fn ($app) => new Migrator($app->make(Connection::class), $app->basePath('database/migrations')));
+        $this->app->bind(Migrator::class, fn ($app) => new Migrator($app->make(Connection::class), [
+            $app->basePath('database/migrations'),
+            ...array_map(
+                fn (Module $module) => $module->path('database/migrations'),
+                array_values($app->bound(Modules::class) ? $app->make(Modules::class)->all() : []),
+            ),
+        ]));
     }
 }

@@ -9,6 +9,7 @@ use Legaci\Auth\Authenticate;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
+use Legaci\Modules\Modules;
 use Legaci\Routing\Route;
 use Legaci\Routing\Router;
 use Legaci\Validation\Rules\Email;
@@ -71,7 +72,7 @@ final class Generator
     /** Whether any route requires a bearer token. */
     private bool $usesBearerAuth = false;
 
-    public function __construct(private Router $router, private FieldNames $names, private Repository $config)
+    public function __construct(private Router $router, private FieldNames $names, private Repository $config, private ?Modules $modules = null)
     {
     }
 
@@ -501,10 +502,15 @@ final class Generator
     }
 
     /**
-     * Tag operations with the controller's feature folder: App\Users\UserController is "Users".
+     * Tag operations with the module that owns the controller, or else its
+     * feature folder: App\Users\UserController is "Users".
      */
     private function tag(string $class): ?string
     {
+        if (($module = $this->modules?->owning($class)) !== null) {
+            return $module->name();
+        }
+
         $position = strrpos($class, '\\');
 
         if ($position === false) {

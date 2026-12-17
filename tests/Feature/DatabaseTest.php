@@ -86,17 +86,20 @@ class DatabaseTest extends TestCase
         $this->assertSame(0, $this->db->scalar('select count(*) from notes'));
     }
 
-    public function test_migrations_run_in_name_order_once_and_create_a_missing_sqlite_file(): void
+    public function test_migrations_from_every_folder_run_in_name_order_once_and_create_a_missing_sqlite_file(): void
     {
         $dir = sys_get_temp_dir().'/legaci-migrations-'.bin2hex(random_bytes(4));
-        mkdir($dir);
-        // Written out of order: the second depends on the first.
-        file_put_contents("$dir/2026_12_17_000002_add_tag.sql", "insert into tags (name) values ('first');");
-        file_put_contents("$dir/2026_12_17_000001_create_tags.sql", 'create table tags (name text not null);');
+        mkdir("$dir/app", 0777, true);
+        mkdir("$dir/module");
+        // The app's folder comes first, but its migration depends on the
+        // module's: files sort by name across folders, not folder by folder.
+        file_put_contents("$dir/app/2026_12_17_000002_add_tag.sql", "insert into tags (name) values ('first');");
+        file_put_contents("$dir/module/2026_12_17_000001_create_tags.sql", 'create table tags (name text not null);');
         $db = new Connection(['driver' => 'sqlite', 'database' => "$dir/database.sqlite"]);
+        $folders = ["$dir/app", "$dir/module"];
 
-        $this->assertSame(['2026_12_17_000001_create_tags', '2026_12_17_000002_add_tag'], (new Migrator($db, $dir))->run());
-        $this->assertSame([], (new Migrator($db, $dir))->run());
+        $this->assertSame(['2026_12_17_000001_create_tags', '2026_12_17_000002_add_tag'], (new Migrator($db, $folders))->run());
+        $this->assertSame([], (new Migrator($db, $folders))->run());
         $this->assertSame(1, $db->scalar('select count(*) from tags'));
     }
 }

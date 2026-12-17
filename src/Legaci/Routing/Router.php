@@ -60,7 +60,7 @@ class Router
     /** @var array<string, list<array>> Controller route definitions by namespace, scanned or cached. */
     protected array $discovered = [];
 
-    /** @var list<array{prefix: string, middleware: list<string>, as: string}> */
+    /** @var list<array{prefix: string, middleware: list<string>, as: string, host: ?string}> */
     protected array $groupStack = [];
 
     public function __construct(protected Container $container, protected Middleware $middleware)
@@ -109,11 +109,12 @@ class Router
 
     public function addRoute(array $methods, string $uri, mixed $action): Route
     {
-        $group = end($this->groupStack) ?: ['prefix' => '', 'middleware' => [], 'as' => ''];
+        $group = end($this->groupStack) ?: ['prefix' => '', 'middleware' => [], 'as' => '', 'host' => null];
 
         $route = (new Route($methods, $this->joinUri($group['prefix'], $uri), $action))
             ->middleware($group['middleware'])
-            ->name($group['as']);
+            ->name($group['as'])
+            ->host($group['host']);
 
         $this->compiled = null;
 
@@ -121,17 +122,18 @@ class Router
     }
 
     /**
-     * Share a prefix, middleware, and name prefix ("as") across routes defined
-     * in a closure or a route file.
+     * Share a prefix, middleware, name prefix ("as"), and host across routes
+     * defined in a closure or a route file.
      */
     public function group(array $attributes, Closure|string $routes): void
     {
-        $parent = end($this->groupStack) ?: ['prefix' => '', 'middleware' => [], 'as' => ''];
+        $parent = end($this->groupStack) ?: ['prefix' => '', 'middleware' => [], 'as' => '', 'host' => null];
 
         $this->groupStack[] = [
             'prefix' => $this->joinUri($parent['prefix'], $attributes['prefix'] ?? ''),
             'middleware' => [...$parent['middleware'], ...(array) ($attributes['middleware'] ?? [])],
             'as' => $parent['as'].($attributes['as'] ?? ''),
+            'host' => $attributes['host'] ?? $parent['host'],
         ];
 
         try {
@@ -423,7 +425,7 @@ class Router
         $parts = [];
 
         foreach ($this->routes as $route) {
-            $parts[] = [$route->methods, $route->uri, $route->getName(), $route->getWheres()];
+            $parts[] = [$route->methods, $route->uri, $route->getName(), $route->getWheres(), $route->getHost()];
         }
 
         return md5(serialize($parts));

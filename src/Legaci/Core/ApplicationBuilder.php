@@ -5,6 +5,7 @@ namespace Legaci\Core;
 use Closure;
 use InvalidArgumentException;
 use Legaci\Http\Middleware;
+use Legaci\Modules\Modules;
 use Legaci\OpenApi\Generator;
 use Legaci\Routing\Router;
 
@@ -21,7 +22,9 @@ class ApplicationBuilder
      * declare routes with attributes. $routes is an optional file of routes
      * defined in code. Both get the "api" middleware group and $prefix.
      * $health registers a GET route that answers {"status": "ok"}, and
-     * $openapi a GET route that serves the OpenAPI document.
+     * $openapi a GET route that serves the OpenAPI document. With
+     * ->withModules(), each module's controllers are discovered too, under
+     * the module's own prefix and host.
      */
     public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = '', ?string $openapi = null): static
     {
@@ -46,8 +49,26 @@ class ApplicationBuilder
                 if ($routes !== null) {
                     $router->group([], $routes);
                 }
+
+                foreach ($this->app->bound(Modules::class) ? $this->app->make(Modules::class)->all() : [] as $module) {
+                    $router->group(
+                        ['prefix' => $module->prefix(), 'host' => $module->host(), 'middleware' => $module->middleware()],
+                        fn (Router $router) => $router->discover($module->path('src'), $module->namespace()),
+                    );
+                }
             });
         });
+
+        return $this;
+    }
+
+    /**
+     * Build the app from modules: each folder in $directory (default
+     * modules/) with a src/<Name>Module.php class.
+     */
+    public function withModules(?string $directory = null): static
+    {
+        $this->app->instance(Modules::class, new Modules(rtrim($directory ?? $this->app->basePath('modules'), '\\/')));
 
         return $this;
     }

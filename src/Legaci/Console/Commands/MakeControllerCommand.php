@@ -6,7 +6,7 @@ use Legaci\Console\Command;
 
 class MakeControllerCommand extends Command
 {
-    protected string $signature = 'make:controller {name : The feature folder and class, such as Users/UserController}';
+    protected string $signature = 'make:controller {name : The feature folder and class, such as Users/UserController, or Billing/Invoices/InvoiceController in the Billing module}';
 
     protected string $description = 'Create a new controller in a feature folder';
 
@@ -18,7 +18,17 @@ class MakeControllerCommand extends Command
             $name .= 'Controller';
         }
 
-        $path = $this->app->path("$name.php");
+        // A first segment that names a module puts the controller in that module.
+        $module = strstr($name, '/', true);
+
+        if ($module !== false && is_dir($this->app->basePath("modules/$module/src"))) {
+            $name = substr($name, strlen($module) + 1);
+            $path = $this->app->basePath("modules/$module/src/$name.php");
+            $root = $module;
+        } else {
+            $path = $this->app->path("$name.php");
+            $root = 'App';
+        }
 
         if (file_exists($path)) {
             $this->error("Controller [$path] already exists.");
@@ -26,7 +36,7 @@ class MakeControllerCommand extends Command
             return self::FAILURE;
         }
 
-        $namespace = rtrim('App\\'.str_replace('/', '\\', dirname($name) === '.' ? '' : dirname($name)), '\\');
+        $namespace = rtrim($root.'\\'.str_replace('/', '\\', dirname($name) === '.' ? '' : dirname($name)), '\\');
         $class = basename($name);
         $uri = '/'.strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', substr($class, 0, -strlen('Controller'))));
 

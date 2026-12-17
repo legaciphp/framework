@@ -167,6 +167,58 @@ Middleware implements `handle(Request $request, Closure $next, string ...$parame
 
 The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
 
+## Modules
+
+A Legaci app is a set of modules. Each module owns its routes, input and output classes, services, migrations, and tests, and other modules may use only what it publishes. It's still one app and one deploy, but `php legaci modules:check` enforces the boundaries.
+
+```text
+my-api/
+├── app/                     app-wide wiring only, such as the exception handler
+├── kernel/                  shared foundations any module may use (namespace Kernel\)
+├── modules/
+│   └── Publishing/
+│       ├── src/                 namespace Publishing\
+│       │   ├── PublishingModule.php
+│       │   ├── Contracts/           what other modules may call
+│       │   ├── Events/              what other modules may listen to
+│       │   └── Posts/               a feature: controller, input, output, service
+│       ├── database/migrations/
+│       └── tests/
+└── bootstrap/app.php        ->withModules()
+```
+
+A module declares itself in one class:
+
+```php
+namespace Publishing;
+
+final class PublishingModule extends Module
+{
+    protected string $prefix = '/publishing';      // URI prefix for its routes
+    protected ?string $host = null;                // or serve it only on 'admin.example.com'
+    protected array $dependsOn = [AccountsModule::class];
+    protected array $listen = [UserDeleted::class => [RemoveTheirPosts::class]];
+
+    public function register(): void
+    {
+        $this->app->singleton(Posts\Posts::class);
+    }
+}
+```
+
+`->withModules()` in `bootstrap/app.php` finds every `modules/<Name>/src/<Name>Module.php`. Legaci then discovers each module's controllers under its prefix and host, runs its migrations with everyone else's in file name order, picks up its commands from `src/Console/Commands`, and tags its operations in the OpenAPI document with the module's name.
+
+`modules:check` reads the source without running it, and fails when:
+
+- a module uses another module's classes outside `Contracts\` and `Events\`
+- a module uses another's `Contracts\` without listing it in `$dependsOn`
+- `kernel/` uses any module
+- dependencies form a cycle
+
+Events let a module react to another without depending on it. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
+
+`php legaci make:module Billing` creates a module and adds its namespace to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
+
 ## Database
 
 Legaci speaks SQL. `Legaci\Database\Connection` wraps PDO, opens on first use, and reads rows straight into your own classes through their constructors, so the class you read from the database can be the class you return as JSON:
@@ -299,7 +351,7 @@ class SendReport extends Command
 }
 ```
 
-Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:migration`, `migrate`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
+Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
 
 ## Tests
 

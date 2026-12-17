@@ -3,13 +3,17 @@
 namespace Legaci\Database;
 
 /**
- * Runs plain SQL migration files from database/migrations in file name
- * order, each once, and records them in the "migrations" table. Name files
- * so they sort by date, such as 2026_12_17_090000_create_notes.sql.
+ * Runs plain SQL migration files in file name order, each once, and records
+ * them in the "migrations" table. The files come from database/migrations
+ * and every module's database/migrations, sorted together, so name them so
+ * they sort by date, such as 2026_12_17_090000_create_notes.sql.
  */
 class Migrator
 {
-    public function __construct(protected Connection $db, protected string $directory)
+    /**
+     * @param  list<string>  $directories
+     */
+    public function __construct(protected Connection $db, protected array $directories)
     {
     }
 
@@ -27,8 +31,13 @@ class Migrator
         $this->db->pdo()->exec('create table if not exists migrations (name varchar(255) primary key, ran_at varchar(32) not null)');
 
         $ran = array_column($this->db->select('select name from migrations'), 'name');
-        $files = glob(rtrim($this->directory, '\/').'/*.sql') ?: [];
-        sort($files);
+        $files = [];
+
+        foreach ($this->directories as $directory) {
+            array_push($files, ...(glob(rtrim($directory, '\/').'/*.sql') ?: []));
+        }
+
+        usort($files, fn (string $a, string $b) => strcmp(basename($a), basename($b)));
         $migrated = [];
 
         foreach ($files as $file) {
