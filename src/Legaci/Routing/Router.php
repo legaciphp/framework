@@ -443,7 +443,7 @@ class Router
      * Expand middleware groups and aliases into class names, keeping any
      * ":parameters" suffix.
      */
-    protected function gatherMiddleware(Route $route): array
+    public function gatherMiddleware(Route $route): array
     {
         $groups = $this->middleware->getGroups();
         $aliases = $this->middleware->getAliases();

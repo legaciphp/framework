@@ -1,0 +1,102 @@
+<?php
+
+namespace Tests\Feature;
+
+use DateTimeImmutable;
+use Legaci\Database\Connection;
+use Legaci\Database\Migrator;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+enum NoteStatus: int
+{
+    case Draft = 1;
+    case Published = 2;
+}
+
+final class NoteRow
+{
+    public function __construct(
+        public int $id,
+        public string $noteTitle,
+        public bool $isPinned,
+        public NoteStatus $status,
+        public DateTimeImmutable $createdAt,
+        public array $tags,
+        public ?string $summary,
+        public string $source = 'api',
+    ) {
+    }
+}
+
+class DatabaseTest extends TestCase
+{
+    protected Connection $db;
+
+    protected function setUp(): void
+    {
+        $this->db = new Connection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $this->db->execute('create table notes (id integer primary key autoincrement, note_title text not null, is_pinned integer not null, status text not null, created_at text not null, tags text not null)');
+    }
+
+    public function test_rows_map_into_constructor_parameters_by_snake_case_column_with_types_converted(): void
+    {
+        // Status stored as text "2": an int-backed enum must still resolve.
+        $id = $this->db->insert('notes', ['note_title' => 'Ship it', 'is_pinned' => 0, 'status' => '2', 'created_at' => '2026-12-17 09:30:00', 'tags' => '["a","b"]']);
+
+        $note = $this->db->fetchOne(NoteRow::class, 'select * from notes where id = :id', ['id' => (int) $id]);
+
+        $this->assertSame((int) $id, $note->id);
+        $this->assertSame('Ship it', $note->noteTitle);
+        $this->assertFalse($note->isPinned);
+        $this->assertSame(NoteStatus::Published, $note->status);
+        $this->assertSame('2026-12-17 09:30:00', $note->createdAt->format('Y-m-d H:i:s'));
+        $this->assertSame(['a', 'b'], $note->tags);
+        $this->assertNull($note->summary, 'A nullable parameter with no column is null.');
+        $this->assertSame('api', $note->source, 'A parameter with a default and no column keeps its default.');
+        $this->assertNull($this->db->fetchOne(NoteRow::class, 'select * from notes where id = ?', [999]));
+    }
+
+    public function test_a_failure_in_a_nested_transaction_rolls_back_the_outer_one(): void
+    {
+        try {
+            $this->db->transaction(function (Connection $db) {
+                $db->insert('notes', ['note_title' => 'outer', 'is_pinned' => 0, 'status' => '1', 'created_at' => '2026-12-17', 'tags' => '[]']);
+                $db->transaction(fn () => throw new RuntimeException('inner failed'));
+            });
+            $this->fail('The exception should propagate.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('inner failed', $e->getMessage());
+        }
+
+        $this->assertSame(0, $this->db->scalar('select count(*) from notes'));
+
+        $this->db->transaction(fn (Connection $db) => $db->insert('notes', ['note_title' => 'after', 'is_pinned' => 1, 'status' => '1', 'created_at' => '2026-12-17', 'tags' => '[]']));
+        $this->assertSame(1, $this->db->scalar('select count(*) from notes'));
+    }
+
+    public function test_reset_rolls_back_a_transaction_a_request_left_open(): void
+    {
+        $this->db->pdo()->beginTransaction();
+        $this->db->insert('notes', ['note_title' => 'abandoned', 'is_pinned' => 0, 'status' => '1', 'created_at' => '2026-12-17', 'tags' => '[]']);
+
+        $this->db->reset();
+
+        $this->assertFalse($this->db->pdo()->inTransaction());
+        $this->assertSame(0, $this->db->scalar('select count(*) from notes'));
+    }
+
+    public function test_migrations_run_in_name_order_once_and_create_a_missing_sqlite_file(): void
+    {
+        $dir = sys_get_temp_dir().'/legaci-migrations-'.bin2hex(random_bytes(4));
+        mkdir($dir);
+        // Written out of order: the second depends on the first.
+        file_put_contents("$dir/2026_12_17_000002_add_tag.sql", "insert into tags (name) values ('first');");
+        file_put_contents("$dir/2026_12_17_000001_create_tags.sql", 'create table tags (name text not null);');
+        $db = new Connection(['driver' => 'sqlite', 'database' => "$dir/database.sqlite"]);
+
+        $this->assertSame(['2026_12_17_000001_create_tags', '2026_12_17_000002_add_tag'], (new Migrator($db, $dir))->run());
+        $this->assertSame([], (new Migrator($db, $dir))->run());
+        $this->assertSame(1, $db->scalar('select count(*) from tags'));
+    }
+}

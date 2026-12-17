@@ -1,0 +1,227 @@
+<?php
+
+namespace Legaci\Database;
+
+use Closure;
+use InvalidArgumentException;
+use Legaci\Container\Resettable;
+use PDO;
+use Throwable;
+
+/**
+ * A database connection over PDO, opened on first use. Write SQL, bind
+ * values by name or position, and read rows as arrays or as typed objects:
+ *
+ *     $notes = $db->fetch(Note::class, 'select * from notes where user_id = :user', ['user' => $id]);
+ *
+ * A long-running worker keeps the connection open across requests and rolls
+ * back any transaction a request left open.
+ */
+class Connection implements Resettable
+{
+    protected ?PDO $pdo = null;
+
+    protected int $transactions = 0;
+
+    /**
+     * @param  array{driver: string, database?: string, host?: string, port?: int|string, username?: string, password?: string, charset?: string, pragmas?: array<string, string|int>, options?: array<int, mixed>}  $config
+     */
+    public function __construct(protected array $config, protected RowMapper $mapper = new RowMapper())
+    {
+    }
+
+    public function pdo(): PDO
+    {
+        return $this->pdo ??= $this->connect();
+    }
+
+    public function driver(): string
+    {
+        return $this->config['driver'];
+    }
+
+    public function getConfig(): array
+    {
+        return $this->config;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function select(string $sql, array $bindings = []): array
+    {
+        return $this->run($sql, $bindings)->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function selectOne(string $sql, array $bindings = []): ?array
+    {
+        return $this->run($sql, $bindings)->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /**
+     * The first column of the first row, such as a count.
+     */
+    public function scalar(string $sql, array $bindings = []): mixed
+    {
+        $value = $this->run($sql, $bindings)->fetchColumn();
+
+        return $value === false ? null : $value;
+    }
+
+    /**
+     * Rows as objects of $class, built through its constructor: column
+     * "created_at" fills parameter $createdAt, converted to its type.
+     *
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @return list<T>
+     */
+    public function fetch(string $class, string $sql, array $bindings = []): array
+    {
+        return array_map(fn (array $row) => $this->mapper->map($class, $row), $this->select($sql, $bindings));
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @return T|null
+     */
+    public function fetchOne(string $class, string $sql, array $bindings = []): ?object
+    {
+        $row = $this->selectOne($sql, $bindings);
+
+        return $row === null ? null : $this->mapper->map($class, $row);
+    }
+
+    /**
+     * Run an insert, update, delete, or other statement and return the
+     * number of rows it changed.
+     */
+    public function execute(string $sql, array $bindings = []): int
+    {
+        return $this->run($sql, $bindings)->rowCount();
+    }
+
+    /**
+     * Insert one row and return its generated ID.
+     *
+     * @param  array<string, mixed>  $values  Column names to values
+     */
+    public function insert(string $table, array $values): string
+    {
+        $columns = implode(', ', array_map($this->quote(...), array_keys($values)));
+        $placeholders = implode(', ', array_fill(0, count($values), '?'));
+
+        $this->run("insert into {$this->quote($table)} ($columns) values ($placeholders)", array_values($values));
+
+        return $this->pdo()->lastInsertId();
+    }
+
+    /**
+     * Run $callback in a transaction: commit when it returns, roll back and
+     * rethrow when it throws. A transaction started inside another joins it.
+     *
+     * @template T
+     *
+     * @param  Closure(self): T  $callback
+     * @return T
+     */
+    public function transaction(Closure $callback): mixed
+    {
+        if ($this->transactions++ === 0) {
+            $this->pdo()->beginTransaction();
+        }
+
+        try {
+            $result = $callback($this);
+        } catch (Throwable $e) {
+            if (--$this->transactions === 0 && $this->pdo()->inTransaction()) {
+                $this->pdo()->rollBack();
+            }
+
+            throw $e;
+        }
+
+        if (--$this->transactions === 0) {
+            $this->pdo()->commit();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Roll back a transaction the request left open, so the next request on
+     * this worker doesn't run inside it.
+     */
+    public function reset(): void
+    {
+        $this->transactions = 0;
+
+        if ($this->pdo?->inTransaction()) {
+            $this->pdo->rollBack();
+        }
+    }
+
+    protected function run(string $sql, array $bindings): \PDOStatement
+    {
+        $statement = $this->pdo()->prepare($sql);
+
+        foreach ($bindings as $key => $value) {
+            $statement->bindValue(
+                is_int($key) ? $key + 1 : ':'.ltrim($key, ':'),
+                $value instanceof \BackedEnum ? $value->value : ($value instanceof \DateTimeInterface ? $value->format('Y-m-d H:i:s') : $value),
+                match (true) {
+                    is_int($value) => PDO::PARAM_INT,
+                    is_bool($value) => PDO::PARAM_BOOL,
+                    $value === null => PDO::PARAM_NULL,
+                    default => PDO::PARAM_STR,
+                },
+            );
+        }
+
+        $statement->execute();
+
+        return $statement;
+    }
+
+    protected function quote(string $identifier): string
+    {
+        $quote = $this->driver() === 'mysql' ? '`' : '"';
+
+        return $quote.str_replace($quote, $quote.$quote, $identifier).$quote;
+    }
+
+    protected function connect(): PDO
+    {
+        $config = $this->config;
+        $options = ($config['options'] ?? []) + [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ];
+
+        $dsn = match ($config['driver']) {
+            'sqlite' => 'sqlite:'.$config['database'],
+            'mysql' => sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 3306, $config['database'], $config['charset'] ?? 'utf8mb4'),
+            'pgsql' => sprintf('pgsql:host=%s;port=%s;dbname=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 5432, $config['database']),
+            default => throw new InvalidArgumentException("Unsupported database driver [{$config['driver']}]; use sqlite, mysql, or pgsql."),
+        };
+
+        if ($config['driver'] === 'sqlite' && $config['database'] !== ':memory:' && ! is_file($config['database'])) {
+            throw new InvalidArgumentException("SQLite database [{$config['database']}] does not exist; create it with `touch` or run `php legaci migrate`.");
+        }
+
+        $pdo = new PDO($dsn, $config['username'] ?? null, $config['password'] ?? null, $options);
+
+        foreach ($config['pragmas'] ?? [] as $pragma => $value) {
+            $pdo->exec("pragma $pragma = $value");
+        }
+
+        return $pdo;
+    }
+}

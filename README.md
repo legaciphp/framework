@@ -165,6 +165,54 @@ Middleware implements `handle(Request $request, Closure $next, string ...$parame
 
 The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
 
+## Database
+
+Legaci speaks SQL. `Legaci\Database\Connection` wraps PDO, opens on first use, and reads rows straight into your own classes through their constructors, so the class you read from the database can be the class you return as JSON:
+
+```php
+final class Note
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+        public bool $isPinned,          // from column is_pinned, stored as 0 or 1
+        public DateTimeImmutable $createdAt,
+        public array $tags = [],        // from a JSON column
+    ) {
+    }
+}
+
+#[Get('/notes')]
+public function index(Connection $db, Auth $auth): array
+{
+    return $db->fetch(Note::class, 'select * from notes where user_id = :user order by id desc', ['user' => $auth->id()]);
+}
+```
+
+A parameter reads the column with its own name or its snake_case name, converted to its type: integers, floats, booleans, strings, dates, backed enums, and arrays stored as JSON. `select()` and `selectOne()` return arrays, `scalar()` returns one value, `execute()` returns the number of changed rows, and `insert($table, $values)` returns the new ID. `transaction(fn ($db) => ...)` commits when the closure returns and rolls back when it throws; a transaction inside another joins it.
+
+`config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql`, or `pgsql`. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
+
+Migrations are plain SQL files in `database/migrations`, run in file name order. `php legaci make:migration create_notes` creates one, and `php legaci migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing.
+
+## Authentication
+
+Put `middleware: 'auth'` on a route to require an `Authorization: Bearer` token; requests without a valid one get 401. Type-hint `Legaci\Auth\Auth` to see who called:
+
+```php
+#[Get('/me', middleware: 'auth')]
+public function me(Auth $auth): User
+{
+    return $auth->user();   // the users row, as config('auth.user')
+}
+```
+
+`Auth` is scoped, so a worker builds a new one for each request and never hands one caller's identity to the next. `id()` and `check()` work without a user class.
+
+`Legaci\Auth\Tokens` issues tokens with `issue($userId, $name)`, checks them, and revokes them with `revoke($token)`. A token, such as `lgc_3f9a…`, is shown once; the `api_tokens` table stores only its SHA-256 hash. `php legaci token:create 1 --name=laptop` issues one from the command line. The starter app's first migration creates the `users` and `api_tokens` tables.
+
+The OpenAPI document marks routes behind `auth` with bearer security and a 401 response. Pass the token to the TypeScript client with `new Client({ baseUrl, headers: { Authorization: 'Bearer ' + token } })`.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
@@ -249,7 +297,7 @@ class SendReport extends Command
 }
 ```
 
-Built in: `serve`, `route:list`, and `make:controller Users/UserController`.
+Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:migration`, `migrate`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
 
 ## Tests
 

@@ -5,6 +5,7 @@ namespace Legaci\OpenApi;
 use BackedEnum;
 use DateTimeInterface;
 use JsonSerializable;
+use Legaci\Auth\Authenticate;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
@@ -67,6 +68,9 @@ final class Generator
     /** @var array<string, array|stdClass> */
     private array $schemas = [];
 
+    /** Whether any route requires a bearer token. */
+    private bool $usesBearerAuth = false;
+
     public function __construct(private Router $router, private FieldNames $names, private Repository $config)
     {
     }
@@ -74,6 +78,7 @@ final class Generator
     public function generate(): array
     {
         $this->schemas = [];
+        $this->usesBearerAuth = false;
         // Reserve the error schema names so an app class can't take them.
         $this->schemaNames = array_combine(
             array_map(fn (string $name) => "\0$name", array_keys(self::ERROR_SCHEMAS)),
@@ -119,6 +124,10 @@ final class Generator
             $document['components'] = ['schemas' => $this->schemas];
         }
 
+        if ($this->usesBearerAuth) {
+            $document['components']['securitySchemes'] = ['bearerAuth' => ['type' => 'http', 'scheme' => 'bearer']];
+        }
+
         return $document;
     }
 
@@ -156,6 +165,12 @@ final class Generator
             }
 
             $responses['422'] = $this->errorResponse('The given data was invalid.', 'ValidationErrorResponse');
+        }
+
+        if (in_array(Authenticate::class, $this->router->gatherMiddleware($route), true)) {
+            $this->usesBearerAuth = true;
+            $operation['security'] = [['bearerAuth' => []]];
+            $responses['401'] = $this->errorResponse('The bearer token is missing or invalid.', 'ErrorResponse');
         }
 
         if ($parameters !== []) {

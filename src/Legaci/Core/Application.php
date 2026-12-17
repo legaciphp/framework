@@ -2,7 +2,9 @@
 
 namespace Legaci\Core;
 
+use Legaci\Auth\AuthServiceProvider;
 use Legaci\Config\Repository;
+use Legaci\Database\DatabaseServiceProvider;
 use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Container\Container;
 use Legaci\Container\Resettable;
@@ -56,6 +58,8 @@ class Application extends Container
         $this->singleton(ConsoleKernel::class);
 
         $this->register(RoutingServiceProvider::class);
+        $this->register(DatabaseServiceProvider::class);
+        $this->register(AuthServiceProvider::class);
     }
 
     /**

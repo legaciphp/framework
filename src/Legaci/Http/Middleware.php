@@ -2,6 +2,8 @@
 
 namespace Legaci\Http;
 
+use Legaci\Auth\Authenticate;
+
 /**
  * The application's middleware configuration, set in bootstrap/app.php with
  * ->withMiddleware(). Global middleware runs on every request; groups and
@@ -16,7 +18,7 @@ class Middleware
     protected array $groups = ['api' => []];
 
     /** @var array<string, string> */
-    protected array $aliases = [];
+    protected array $aliases = ['auth' => Authenticate::class];
 
     public function append(string|array $middleware): static
     {

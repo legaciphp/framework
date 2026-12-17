@@ -3,12 +3,15 @@
 namespace Legaci\Console;
 
 use Legaci\Console\Commands\MakeControllerCommand;
+use Legaci\Console\Commands\MakeMigrationCommand;
+use Legaci\Console\Commands\MigrateCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\OptimizeClearCommand;
 use Legaci\Console\Commands\OptimizeCommand;
 use Legaci\Console\Commands\RouteListCommand;
 use Legaci\Console\Commands\SdkTypeScriptCommand;
 use Legaci\Console\Commands\ServeCommand;
+use Legaci\Console\Commands\TokenCreateCommand;
 use Legaci\Core\Application;
 use ReflectionClass;
 use Symfony\Component\Console\Application as ConsoleApplication;
@@ -40,6 +43,9 @@ class Kernel
         OptimizeCommand::class,
         OptimizeClearCommand::class,
         SdkTypeScriptCommand::class,
+        MigrateCommand::class,
+        MakeMigrationCommand::class,
+        TokenCreateCommand::class,
     ];
 
     public function __construct(protected Application $app)
