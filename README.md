@@ -165,6 +165,12 @@ Middleware implements `handle(Request $request, Closure $next, string ...$parame
 
 The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
 
+## Deploying
+
+Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
+
+While the cache exists, new or changed controllers aren't picked up, so don't run it in development, and run `php legaci optimize:clear` if you did. Routes defined in code, such as the health check or a routes file, are still checked against the cache, and the routes recompile when they differ.
+
 ## Long-running workers
 
 Legaci runs in [FrankenPHP](https://frankenphp.dev)'s worker mode, where the app boots once and stays in memory to serve many requests. The starter app's `public/index.php` detects worker mode by itself, so on your server you only start FrankenPHP with it as the worker:

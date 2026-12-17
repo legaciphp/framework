@@ -50,8 +50,14 @@ class Router
     /** @var WeakMap<Route, array<string, class-string<Input>>>|null Each route's Input parameters, found once. */
     protected ?WeakMap $inputParameters = null;
 
-    /** @var array{matcher: array, generator: array}|null */
+    /** @var array{fingerprint: string, matcher: array, generator: array}|null */
     protected ?array $compiled = null;
+
+    /** @var array{fingerprint: string, matcher: array, generator: array}|null Compiled routes from the route cache. */
+    protected ?array $cachedCompiled = null;
+
+    /** @var array<string, list<array>> Controller route definitions by namespace, scanned or cached. */
+    protected array $discovered = [];
 
     /** @var list<array{prefix: string, middleware: list<string>, as: string}> */
     protected array $groupStack = [];
@@ -141,6 +147,50 @@ class Router
      */
     public function discover(string $directory, string $namespace): void
     {
+        // A route cache from `legaci optimize` skips the scan and reflection.
+        foreach ($this->discovered[$namespace] ??= $this->scan($directory, $namespace) as $definition) {
+            $this->addDefinition($definition);
+        }
+    }
+
+    /**
+     * Register the routes declared with attributes on a controller's public
+     * methods. A route on __invoke points at the class itself.
+     */
+    public function registerController(string $class): void
+    {
+        foreach ($this->controllerDefinitions($class) as $definition) {
+            $this->addDefinition($definition);
+        }
+    }
+
+    /**
+     * Use a route cache written by `legaci optimize`: controller routes by
+     * namespace, and the compiled routes with a fingerprint of the route list
+     * they were compiled from.
+     *
+     * @param  array{controllers: array<string, list<array>>, compiled: array}  $cache
+     */
+    public function loadCache(array $cache): void
+    {
+        $this->discovered = $cache['controllers'];
+        $this->cachedCompiled = $cache['compiled'];
+    }
+
+    /**
+     * The route cache for `legaci optimize` to write.
+     */
+    public function cache(): array
+    {
+        return ['controllers' => $this->discovered, 'compiled' => $this->compiled()];
+    }
+
+    /**
+     * @return list<array> Route definitions, in file path order, so matching
+     *                     order is the same on every machine
+     */
+    protected function scan(string $directory, string $namespace): array
+    {
         $directory = rtrim($directory, '\/');
         $files = [];
 
@@ -151,39 +201,58 @@ class Router
         }
 
         sort($files);
+        $definitions = [];
 
         foreach ($files as $relative) {
             $class = rtrim($namespace, '\\').'\\'.str_replace(DIRECTORY_SEPARATOR, '\\', $relative);
 
             if (class_exists($class)) {
-                $this->registerController($class);
+                array_push($definitions, ...$this->controllerDefinitions($class));
             }
         }
+
+        return $definitions;
     }
 
     /**
-     * Register the routes declared with attributes on a controller's public
-     * methods. A route on __invoke points at the class itself.
+     * Read a controller's route attributes into plain arrays that can be cached.
+     *
+     * @return list<array>
      */
-    public function registerController(string $class): void
+    protected function controllerDefinitions(string $class): array
     {
+        $definitions = [];
+
         foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             foreach ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
-                $definition = $attribute->newInstance();
-                $action = $method->getName() === '__invoke' ? $class : [$class, $method->getName()];
-
-                $route = $this->addRoute($definition->methods, $definition->uri, $action)
-                    ->middleware($definition->middleware)
-                    ->where($definition->where);
-
-                if ($definition->name !== null) {
-                    $route->name($definition->name);
-                }
-
-                if ($definition->status !== null) {
-                    $route->status($definition->status);
-                }
+                $route = $attribute->newInstance();
+                $definitions[] = [
+                    'action' => $method->getName() === '__invoke' ? $class : [$class, $method->getName()],
+                    'methods' => $route->methods,
+                    'uri' => $route->uri,
+                    'name' => $route->name,
+                    'middleware' => (array) $route->middleware,
+                    'where' => $route->where,
+                    'status' => $route->status,
+                ];
             }
+        }
+
+        return $definitions;
+    }
+
+    protected function addDefinition(array $definition): void
+    {
+        $route = $this->addRoute($definition['methods'], $definition['uri'], $definition['action'])
+            ->middleware($definition['middleware'])
+            ->where($definition['where']);
+
+        if ($definition['name'] !== null) {
+            $route->name($definition['name']);
+        }
+
+        if ($definition['status'] !== null) {
+            $route->status($definition['status']);
         }
     }
 
@@ -322,19 +391,41 @@ class Router
      * and rebuilt only after a route is added. Compiling turns every route
      * into regular expressions, which is too slow to repeat per request.
      *
-     * @return array{matcher: array, generator: array}
+     * @return array{fingerprint: string, matcher: array, generator: array}
      */
     protected function compiled(): array
     {
         if ($this->compiled === null) {
-            $collection = $this->compile();
-            $this->compiled = [
-                'matcher' => (new CompiledUrlMatcherDumper($collection))->getCompiledRoutes(),
-                'generator' => (new CompiledUrlGeneratorDumper($collection))->getCompiledRoutes(),
-            ];
+            $fingerprint = $this->fingerprint();
+
+            if (($this->cachedCompiled['fingerprint'] ?? null) === $fingerprint) {
+                $this->compiled = $this->cachedCompiled;
+            } else {
+                $collection = $this->compile();
+                $this->compiled = [
+                    'fingerprint' => $fingerprint,
+                    'matcher' => (new CompiledUrlMatcherDumper($collection))->getCompiledRoutes(),
+                    'generator' => (new CompiledUrlGeneratorDumper($collection))->getCompiledRoutes(),
+                ];
+            }
         }
 
         return $this->compiled;
+    }
+
+    /**
+     * Identify the route list as it would compile: a cached compilation is
+     * used only when the routes it was built from are unchanged.
+     */
+    protected function fingerprint(): string
+    {
+        $parts = [];
+
+        foreach ($this->routes as $route) {
+            $parts[] = [$route->methods, $route->uri, $route->getName(), $route->getWheres()];
+        }
+
+        return md5(serialize($parts));
     }
 
     protected function compile(): RouteCollection

@@ -4,6 +4,8 @@ namespace Legaci\Console;
 
 use Legaci\Console\Commands\MakeControllerCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
+use Legaci\Console\Commands\OptimizeClearCommand;
+use Legaci\Console\Commands\OptimizeCommand;
 use Legaci\Console\Commands\RouteListCommand;
 use Legaci\Console\Commands\SdkTypeScriptCommand;
 use Legaci\Console\Commands\ServeCommand;
@@ -35,6 +37,8 @@ class Kernel
         RouteListCommand::class,
         MakeControllerCommand::class,
         OpenApiExportCommand::class,
+        OptimizeCommand::class,
+        OptimizeClearCommand::class,
         SdkTypeScriptCommand::class,
     ];
 

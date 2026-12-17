@@ -208,6 +208,14 @@ class Application extends Container
         return $this->joinPaths($this->basePath('bootstrap'), $path);
     }
 
+    /**
+     * The route cache written by `legaci optimize`.
+     */
+    public function routeCachePath(): string
+    {
+        return $this->bootstrapPath('cache/routes.php');
+    }
+
     public function configPath(string $path = ''): string
     {
         return $this->joinPaths($this->basePath('config'), $path);

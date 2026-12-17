@@ -34,6 +34,10 @@ class ApplicationBuilder
                 $router->get($openapi, fn (Generator $generator) => $generator->generate())->name('openapi');
             }
 
+            if (is_file($cache = $this->app->routeCachePath())) {
+                $router->loadCache(require $cache);
+            }
+
             $router->group(['middleware' => 'api', 'prefix' => $prefix], function (Router $router) use ($controllers, $routes) {
                 if ($controllers !== null) {
                     $router->discover($controllers, $this->namespaceFor($controllers));
