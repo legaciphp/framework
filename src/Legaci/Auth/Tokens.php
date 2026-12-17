@@ -5,13 +5,14 @@ namespace Legaci\Auth;
 use Legaci\Database\Connection;
 
 /**
- * Issues and checks API tokens. A token is shown once when issued; the
+ * Issues and checks database API tokens, the default kind for the auth
+ * middleware (config('auth.tokens') = "database"). A token is shown once when issued; the
  * database keeps only its SHA-256 hash, so a leaked table can't be replayed.
  * Tokens live in an "api_tokens" table with columns id, user_id, name, hash
  * (unique), created_at, and last_used_at; the starter app's first migration
  * creates it.
  */
-class Tokens
+class Tokens implements TokenVerifier
 {
     public function __construct(protected Connection $db)
     {
@@ -49,6 +50,13 @@ class Tokens
         $this->db->execute('update api_tokens set last_used_at = ? where id = ?', [gmdate('Y-m-d H:i:s'), $row['id']]);
 
         return $row['user_id'];
+    }
+
+    public function verify(string $token): ?Identity
+    {
+        $userId = $this->userId($token);
+
+        return $userId === null ? null : new Identity($userId);
     }
 
     /**

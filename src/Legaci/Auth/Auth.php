@@ -24,6 +24,9 @@ class Auth
 {
     protected int|string|null $id = null;
 
+    /** @var array<string, mixed> */
+    protected array $claims = [];
+
     protected ?object $user = null;
 
     public function __construct(protected Connection $db, protected Repository $config)
@@ -33,10 +36,28 @@ class Auth
     /**
      * Mark a user as authenticated for the rest of this request.
      */
-    public function login(int|string $id): void
+    public function login(Identity|int|string $identity): void
     {
-        $this->id = $id;
+        $this->id = $identity instanceof Identity ? $identity->id : $identity;
+        $this->claims = $identity instanceof Identity ? $identity->claims : [];
         $this->user = null;
+    }
+
+    /**
+     * The verified token's claims, such as claim('username'); empty for
+     * database tokens.
+     */
+    public function claim(string $name, mixed $default = null): mixed
+    {
+        return $this->claims[$name] ?? $default;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function claims(): array
+    {
+        return $this->claims;
     }
 
     public function check(): bool

@@ -278,6 +278,14 @@ public function me(Auth $auth): User
 
 `Legaci\Auth\Tokens` issues tokens with `issue($userId, $name)`, checks them, and revokes them with `revoke($token)`. A token, such as `lgc_3f9a…`, is shown once; the `api_tokens` table stores only its SHA-256 hash. `php legaci token:create 1 --name=laptop` issues one from the command line. The starter app's first migration creates the `users` and `api_tokens` tables.
 
+### JSON Web Tokens
+
+Set `'tokens' => 'jwt'` in `config/auth.php` and `JWT_SECRET` in `.env`, and the same `auth` middleware accepts JWTs signed with HS256, HS384, or HS512. A token passes when its header names exactly the configured algorithm, its signature matches, its integer `exp` hasn't passed, any `nbf` has, and it has a `sub`. Every signature is checked on every request. `$auth->id()` is the `sub`, and `$auth->claim('username')` reads any other claim. `Legaci\Auth\Jwt::issue($userId, ['role' => 'admin'])` signs a token, and so does `php legaci token:create 1` in JWT mode.
+
+To accept another kind of token, or to add your own claim rules on top of `Jwt`, implement `Legaci\Auth\TokenVerifier` and set `'tokens'` to its class.
+
+A failed check throws `Legaci\Auth\AuthenticationException`, rendered as 401. Its `reason` is `missing` (no bearer token), `invalid` (malformed, forged, expired, or unknown), or `claims` (genuine, but with unacceptable claims), so a custom exception handler can word each one.
+
 The OpenAPI document marks routes behind `auth` with bearer security and a 401 response. Pass the token to the TypeScript client with `new Client({ baseUrl, headers: { Authorization: 'Bearer ' + token } })`.
 
 ## Deploying

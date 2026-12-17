@@ -127,7 +127,8 @@ final class Generator
         }
 
         if ($this->usesBearerAuth) {
-            $document['components']['securitySchemes'] = ['bearerAuth' => ['type' => 'http', 'scheme' => 'bearer']];
+            $document['components']['securitySchemes'] = ['bearerAuth' => ['type' => 'http', 'scheme' => 'bearer']
+                + ($this->config->get('auth.tokens') === 'jwt' ? ['bearerFormat' => 'JWT'] : [])];
         }
 
         return $document;
