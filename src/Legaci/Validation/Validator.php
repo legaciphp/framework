@@ -6,6 +6,7 @@ use BackedEnum;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Exception;
+use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Validation\Rules\ListOf;
 use Legaci\Validation\Rules\Rule;
@@ -25,9 +26,14 @@ use ReflectionParameter;
  * A parameter is required unless it is nullable or has a default. Numbers
  * and booleans sent as strings, as in query strings and forms, are
  * converted; any other type mismatch is an error. Unknown fields are ignored.
+ * Fields are read by their JSON names, as set by FieldNames.
  */
 class Validator
 {
+    public function __construct(protected FieldNames $names = new FieldNames())
+    {
+    }
+
     /**
      * @template T of object
      *
@@ -42,10 +48,11 @@ class Validator
         $errors = [];
 
         foreach ((new ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
-            $field = $path === '' ? $parameter->getName() : $path.'.'.$parameter->getName();
+            $key = $this->names->for($parameter);
+            $field = $path === '' ? $key : "$path.$key";
 
             try {
-                $arguments[$parameter->getName()] = $this->resolve($parameter, $data, $field);
+                $arguments[$parameter->getName()] = $this->resolve($parameter, $data, $key, $field);
             } catch (ValidationException $e) {
                 $errors += $e->errors;
             }
@@ -58,9 +65,8 @@ class Validator
         return new $class(...$arguments);
     }
 
-    protected function resolve(ReflectionParameter $parameter, array $data, string $field): mixed
+    protected function resolve(ReflectionParameter $parameter, array $data, string $name, string $field): mixed
     {
-        $name = $parameter->getName();
         $type = $parameter->getType();
         $value = $data[$name] ?? null;
 

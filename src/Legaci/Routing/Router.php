@@ -213,7 +213,7 @@ class Router
             ->then(function (Request $request) use ($route, $parameters) {
                 $action = $this->resolveAction($route->action);
                 $result = $this->container->call($action, [...$parameters, ...$this->resolveInputs($action, $request)]);
-                $response = static::toResponse($result);
+                $response = $this->toResponse($result);
 
                 if ($route->getStatus() !== null && ! $result instanceof Response) {
                     $response->setStatusCode($route->getStatus());
@@ -267,13 +267,13 @@ class Router
      * 204 No Content, scalars become plain text, and arrays and objects,
      * such as output classes, become JSON.
      */
-    public static function toResponse(mixed $result): Response
+    public function toResponse(mixed $result): Response
     {
         return match (true) {
             $result instanceof Response => $result,
             $result === null => new Response('', Response::HTTP_NO_CONTENT),
             is_scalar($result) => new Response((string) $result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
-            default => new JsonResponse(Json::normalize($result)),
+            default => new JsonResponse($this->container->make(Json::class)->normalize($result)),
         };
     }
 

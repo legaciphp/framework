@@ -45,6 +45,21 @@ class ApplicationTest extends TestCase
         $this->assertSame([200, ['status' => 'ok']], $this->get($app, '/up'));
     }
 
+    public function test_the_field_case_setting_applies_to_input_and_output(): void
+    {
+        $app = $this->createApplication();
+        $send = fn (string $body) => $app->make(Kernel::class)->handle(
+            Request::create('/v1/notes', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $body)
+        );
+
+        $created = $send('{"note_title":"Ship it","is_pinned":true}');
+        $this->assertSame(201, $created->getStatusCode());
+        $this->assertSame('{"note_title":"Ship it","is_pinned":true}', $created->getContent());
+
+        $invalid = $send('{"noteTitle":"Ship it"}');
+        $this->assertSame(['note_title' => ['This field is required.']], json_decode($invalid->getContent(), true)['errors']);
+    }
+
     public function test_command_classes_in_app_console_commands_are_discovered(): void
     {
         $console = $this->createApplication()->make(ConsoleKernel::class);

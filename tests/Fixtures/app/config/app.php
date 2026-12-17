@@ -12,4 +12,6 @@ return [
 
     'timezone' => env('APP_TIMEZONE', 'UTC'),
 
+    'field_case' => 'snake',
+
 ];

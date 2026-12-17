@@ -100,6 +100,10 @@ Invalid input ends the request with a 422 response listing every error by field 
 
 Output classes need no base class. Return any object, and its public properties become JSON: backed enums become their value, dates become ISO 8601 strings, and nested objects and lists convert the same way.
 
+### Field names
+
+By default, JSON fields use the property names as declared. Set `'field_case' => 'snake'` in `config/app.php` to use snake_case for every input and output class, so `$deliverOn` reads and writes `deliver_on`, and validation errors use the same names. `#[Field('zip')]` on a property sets one field's name explicitly. Array keys are data, so they keep their names.
+
 ## Middleware
 
 ```php

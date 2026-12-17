@@ -124,7 +124,7 @@ if (! function_exists('response')) {
      */
     function response(mixed $data = null, int $status = 200, array $headers = []): JsonResponse
     {
-        return new JsonResponse(Json::normalize($data), $status, $headers);
+        return new JsonResponse(app(Json::class)->normalize($data), $status, $headers);
     }
 }
 
