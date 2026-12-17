@@ -181,14 +181,58 @@ frankenphp php-server --root public --worker public/index.php
 
 Set `MAX_REQUESTS` to restart each worker after that many requests, as a guard against slow memory leaks in your own code or libraries.
 
-After each request, Legaci forgets the request, forgets services bound with `scoped()`, and restores any config changed at runtime. Singletons stay in memory between requests, so bind anything that holds per-request state as scoped:
+After each request, Legaci:
+
+- forgets the request and services bound with `scoped()`
+- calls `reset()` on every resolved service that implements `Legaci\Container\Resettable`
+- restores config, the timezone, and the locale if the request changed them
+
+Singletons stay in memory between requests. Bind anything that holds per-request data as scoped, and make a singleton `Resettable` when it should stay built but drop what it collected, such as a memoised lookup:
 
 ```php
 $this->app->scoped(CurrentUser::class);   // one per request
 $this->app->singleton(PriceList::class);  // one per worker, shared by every request
+
+final class ExchangeRates implements Resettable
+{
+    private array $memo = [];
+
+    public function reset(): void
+    {
+        $this->memo = [];
+    }
+}
 ```
 
-Static properties and `static` variables also survive between requests, so don't keep per-request data in them.
+Static properties and `static` variables also survive between requests, and Legaci can't reset them, so don't keep per-request data in them. Avoid `setlocale()` too: PHP keeps the locale per process, not per thread, so under FrankenPHP a change can reach requests running at the same moment on other threads before Legaci restores it. Pass a locale to the function that needs it instead, such as `IntlDateFormatter`.
+
+### Testing for leaks
+
+`Legaci\Testing\ChecksWorkerIsolation` checks that a request leaves nothing behind that changes the next one. It sends the second request to a fresh app, then sends both through one shared app as a worker would, and fails if the second request's response differs:
+
+```php
+use Legaci\Testing\ChecksWorkerIsolation;
+
+class IsolationTest extends TestCase
+{
+    use ChecksWorkerIsolation;
+
+    protected function createApplication(): Application
+    {
+        return require __DIR__.'/../../bootstrap/app.php';
+    }
+
+    public function test_users_do_not_see_each_other(): void
+    {
+        $this->assertRequestsAreIsolated(
+            $this->request('/me', ['Authorization' => 'Bearer ada-token']),
+            $this->request('/me', ['Authorization' => 'Bearer grace-token']),
+        );
+    }
+}
+```
+
+Use endpoints with deterministic responses: a timestamp or random ID in the body makes the comparison fail.
 
 ## The `legaci` tool
 

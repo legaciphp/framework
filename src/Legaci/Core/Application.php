@@ -5,6 +5,7 @@ namespace Legaci\Core;
 use Legaci\Config\Repository;
 use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Container\Container;
+use Legaci\Container\Resettable;
 use Legaci\Http\Kernel as HttpKernel;
 use Legaci\Http\Request;
 use Legaci\Routing\RoutingServiceProvider;
@@ -28,6 +29,11 @@ class Application extends Container
 
     /** Config as it was once the app booted, restored after each request. */
     protected ?array $bootedConfig = null;
+
+    /** PHP's timezone and locale once the app booted, restored after each request. */
+    protected ?string $bootedTimezone = null;
+
+    protected string|false $bootedLocale = false;
 
     /** @var list<callable> */
     protected array $bootedCallbacks = [];
@@ -92,21 +98,40 @@ class Application extends Container
         $this->boot();
 
         $this->bootedConfig = $config->all();
+        $this->bootedTimezone = date_default_timezone_get();
+        $this->bootedLocale = setlocale(LC_ALL, 0);
     }
 
     /**
      * Undo what one request left behind, so a long-running worker serves
-     * the next request from the state the app booted with: forget scoped
-     * instances and the request, and restore config changed at runtime.
+     * the next request from the state the app booted with: reset Resettable
+     * services, forget scoped instances and the request, and restore config,
+     * the timezone, and the locale changed at runtime.
      */
     public function flushRequestState(): void
     {
+        foreach ($this->instances as $instance) {
+            if ($instance instanceof Resettable) {
+                $instance->reset();
+            }
+        }
+
         $this->forgetScopedInstances();
         $this->forgetInstance(Request::class);
 
         // Restore in place: services that hold the repository see it too.
         if ($this->bootedConfig !== null) {
             $this->make(Repository::class)->replace($this->bootedConfig);
+        }
+
+        if ($this->bootedTimezone !== null && date_default_timezone_get() !== $this->bootedTimezone) {
+            date_default_timezone_set($this->bootedTimezone);
+        }
+
+        // The locale is per process, not per thread, so under FrankenPHP's
+        // threads this only limits how long a change lasts; see the README.
+        if ($this->bootedLocale !== false && setlocale(LC_ALL, 0) !== $this->bootedLocale) {
+            setlocale(LC_ALL, $this->bootedLocale);
         }
     }
 
