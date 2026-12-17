@@ -10,12 +10,12 @@ use Attribute;
 #[Attribute(Attribute::TARGET_PARAMETER | Attribute::TARGET_PROPERTY)]
 final class Pattern implements Rule
 {
-    public function __construct(public string $pattern, public string $message = 'Has an invalid format.')
+    public function __construct(public string $pattern, public ?string $message = null)
     {
     }
 
     public function validate(mixed $value): ?string
     {
-        return preg_match($this->pattern, (string) $value) === 1 ? null : $this->message;
+        return preg_match($this->pattern, (string) $value) === 1 ? null : ($this->message ?? 'Has an invalid format.');
     }
 }

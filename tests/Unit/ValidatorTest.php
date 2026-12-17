@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Fixtures\Orders\OrderInput;
 use Tests\Fixtures\Orders\Plan;
 use Tests\Fixtures\Orders\Priority;
+use Tests\Fixtures\Orders\ReviewInput;
 
 class ValidatorTest extends TestCase
 {
@@ -101,5 +102,37 @@ class ValidatorTest extends TestCase
         ]);
 
         $this->assertSame(['items' => ['Must be at least 1 items.']], $errors);
+    }
+
+    public function test_trim_required_and_custom_messages(): void
+    {
+        $validator = new Validator();
+        $errors = function (array $data) use ($validator): array {
+            try {
+                $validator->make(ReviewInput::class, $data);
+            } catch (ValidationException $e) {
+                return $e->errors;
+            }
+
+            return [];
+        };
+
+        // Trimmed before the length rule: 3 characters with spaces, 1 without.
+        $this->assertSame(['body' => ['Between 2 and 10 characters, please.']], $errors(['body' => ' A ', 'rating' => 4]));
+        // Eleven characters plus padding: trimmed, still too long.
+        $this->assertSame(['body' => ['Between 2 and 10 characters, please.']], $errors(['body' => '  abcdefghijk  ', 'rating' => 4]));
+        // Blank counts as missing; #[Required] beats the default of $rating.
+        $this->assertSame([
+            'body' => ['Write something first.'],
+            'rating' => ['Pick a rating.'],
+            'email' => ['That email looks wrong.'],
+        ], $errors(['body' => "  \t\n ", 'email' => 'nope']));
+        // Trim applies only to strings, so a number gets the type error, reworded.
+        $this->assertSame(['body' => ['Send it as text.'], 'rating' => ['Must be an integer.']], $errors(['body' => 123, 'rating' => 'x']));
+
+        $review = $validator->make(ReviewInput::class, ['body' => '  Great  ', 'title' => '   ', 'rating' => '4']);
+        $this->assertSame('Great', $review->body);
+        $this->assertNull($review->title, 'A blank optional field is null, not an empty string.');
+        $this->assertSame(4, $review->rating);
     }
 }

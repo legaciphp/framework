@@ -22,6 +22,7 @@ class OpenApiTest extends TestCase
         $router->registerController(OrderController::class);
         $router->get('/posts/{slug?}', fn (string $slug = 'latest'): string => $slug)->where('slug', '[a-z-]+');
         $router->delete('/orders/{id}', fn (int $id): null => null);
+        $router->post('/reviews', fn (\Tests\Fixtures\Orders\ReviewInput $review): null => null);
 
         // Round-trip through JSON so empty schemas compare as arrays.
         return json_decode(json_encode($app->make(Generator::class)->generate()), true);
@@ -69,6 +70,9 @@ class OpenApiTest extends TestCase
         $this->assertSame('^[A-Z0-9 ]{5,8}$', $schemas['AddressInput']['properties']['postcode']['pattern']);
         $this->assertSame(['type' => 'integer', 'minimum' => 1, 'maximum' => 99], $schemas['LineItemInput']['properties']['quantity']);
         $this->assertSame(['type' => 'integer', 'enum' => [1, 2]], $schemas['Priority']);
+
+        // #[Required] makes a field with a default required too.
+        $this->assertSame(['body', 'rating'], $schemas['ReviewInput']['required']);
 
         // Output: every public property is always sent; private ones never are.
         $this->assertSame(['id', 'plan', 'placedAt', 'address', 'tags', 'meta'], $schemas['OrderOutput']['required']);

@@ -9,7 +9,10 @@ use Exception;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Validation\Rules\ListOf;
+use Legaci\Validation\Rules\Required;
 use Legaci\Validation\Rules\Rule;
+use Legaci\Validation\Rules\Trim;
+use Legaci\Validation\Rules\WrongType;
 use LogicException;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -23,7 +26,11 @@ use ReflectionParameter;
  * rule attributes. Every error is collected before failing, keyed by field
  * path such as "address.postcode" or "items.1.quantity".
  *
- * A parameter is required unless it is nullable or has a default. Numbers
+ * A parameter is required unless it is nullable or has a default, or when it
+ * has #[Required]; #[Trim] trims a string first, and blank counts as missing.
+ * #[Required], #[WrongType], and each rule's message argument replace the
+ * default errors.
+ * Numbers
  * and booleans sent as strings, as in query strings and forms, are
  * converted; any other type mismatch is an error. Unknown fields are ignored.
  * Fields are read by their JSON names, as set by FieldNames.
@@ -34,7 +41,7 @@ class Validator
      * Each Input class's fields, read by reflection once and reused: a
      * long-running worker validates the same classes on every request.
      *
-     * @var array<class-string, list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>}>>
+     * @var array<class-string, list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>, trim: bool, required: ?Required, wrongType: ?WrongType}>>
      */
     protected array $fields = [];
 
@@ -74,7 +81,7 @@ class Validator
     }
 
     /**
-     * @return list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>}>
+     * @return list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>, trim: bool, required: ?Required, wrongType: ?WrongType}>
      */
     protected function describe(string $class): array
     {
@@ -87,6 +94,9 @@ class Validator
                 fn (ReflectionAttribute $attribute) => $attribute->newInstance(),
                 $parameter->getAttributes(Rule::class, ReflectionAttribute::IS_INSTANCEOF),
             ),
+            'trim' => $parameter->getAttributes(Trim::class) !== [],
+            'required' => ($parameter->getAttributes(Required::class)[0] ?? null)?->newInstance(),
+            'wrongType' => ($parameter->getAttributes(WrongType::class)[0] ?? null)?->newInstance(),
         ], (new ReflectionClass($class))->getConstructor()?->getParameters() ?? []);
     }
 
@@ -94,10 +104,18 @@ class Validator
     {
         ['parameter' => $parameter, 'key' => $name, 'type' => $type] = $definition;
         $value = $data[$name] ?? null;
+        $present = array_key_exists($name, $data);
+
+        if ($definition['trim'] && is_string($value) && ($value = trim($value)) === '') {
+            [$value, $present] = [null, false];
+        }
 
         if ($value === null) {
+            $required = $definition['required'];
+
             return match (true) {
-                array_key_exists($name, $data) && $type?->allowsNull() => null,
+                $required !== null => $this->fail($field, $required->message),
+                $present && $type?->allowsNull() => null,
                 $parameter->isDefaultValueAvailable() => $parameter->getDefaultValue(),
                 $type === null || $type->allowsNull() => null,
                 default => $this->fail($field, 'This field is required.'),
@@ -108,7 +126,16 @@ class Validator
             throw new LogicException("Input field [$field] must have a single type; union and intersection types are not supported.");
         }
 
-        $value = $this->cast($type?->getName() ?? 'mixed', $value, $field, $definition['itemType']);
+        try {
+            $value = $this->cast($type?->getName() ?? 'mixed', $value, $field, $definition['itemType']);
+        } catch (ValidationException $e) {
+            // Only the field's own type error; nested fields keep theirs.
+            if ($definition['wrongType'] === null || ! isset($e->errors[$field])) {
+                throw $e;
+            }
+
+            throw new ValidationException([$field => [$definition['wrongType']->message]] + $e->errors);
+        }
 
         $messages = [];
 

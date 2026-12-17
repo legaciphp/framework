@@ -18,6 +18,7 @@ use Legaci\Validation\Rules\ListOf;
 use Legaci\Validation\Rules\Max;
 use Legaci\Validation\Rules\Min;
 use Legaci\Validation\Rules\Pattern;
+use Legaci\Validation\Rules\Required;
 use Legaci\Validation\Rules\Rule;
 use Legaci\Validation\Rules\Url;
 use ReflectionAttribute;
@@ -354,7 +355,8 @@ final class Generator
 
     private function isRequired(ReflectionParameter $parameter): bool
     {
-        return ! $parameter->isDefaultValueAvailable() && ! ($parameter->getType()?->allowsNull() ?? true);
+        return $parameter->getAttributes(Required::class) !== []
+            || (! $parameter->isDefaultValueAvailable() && ! ($parameter->getType()?->allowsNull() ?? true));
     }
 
     private function memberSchema(ReflectionParameter|ReflectionProperty $member): array|stdClass

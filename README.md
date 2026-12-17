@@ -88,6 +88,19 @@ final class OrderController
 
 A field is required unless it's nullable or has a default. JSON values must already have the right type, while numbers and booleans sent as strings, as in query strings, are converted. Unknown fields are ignored. The rules are `Length`, `Min`, `Max`, `Email`, `Url`, and `Pattern`; write your own by implementing `Legaci\Validation\Rules\Rule`.
 
+Each rule takes a `message` that replaces its default error. `#[Trim]` trims a string before its rules run, and a value that is blank once trimmed counts as missing. `#[Required]` makes a field required even when it's nullable or has a default, and sets its missing error. `#[WrongType]` sets the error for a value of the wrong type, such as a number sent for a string:
+
+```php
+public function __construct(
+    #[Trim]
+    #[Required(message: 'Write something first.')]
+    #[WrongType(message: 'Send the body as text.')]
+    #[Length(max: 500, message: 'Keep it under 500 characters.')]
+    public string $body,
+) {
+}
+```
+
 Invalid input ends the request with a 422 response listing every error by field path:
 
 ```json
