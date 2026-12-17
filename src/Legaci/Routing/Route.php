@@ -78,7 +78,7 @@ class Route
     }
 
     /**
-     * Compile to a Symfony route. Laravel's optional "{id?}" becomes "{id}"
+     * Compile to a Symfony route. An optional "{id?}" becomes "{id}"
      * with a null default.
      */
     public function toSymfonyRoute(int $index): SymfonyRoute

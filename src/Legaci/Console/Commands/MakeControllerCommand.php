@@ -6,14 +6,19 @@ use Legaci\Console\Command;
 
 class MakeControllerCommand extends Command
 {
-    protected string $signature = 'make:controller {name : The controller class, such as UserController or Admin/UserController}';
+    protected string $signature = 'make:controller {name : The feature folder and class, such as Users/UserController}';
 
-    protected string $description = 'Create a new controller class';
+    protected string $description = 'Create a new controller in a feature folder';
 
     public function handle(): int
     {
         $name = trim(str_replace('\\', '/', $this->argument('name')), '/');
-        $path = $this->app->path("Http/Controllers/$name.php");
+
+        if (! str_ends_with($name, 'Controller')) {
+            $name .= 'Controller';
+        }
+
+        $path = $this->app->path("$name.php");
 
         if (file_exists($path)) {
             $this->error("Controller [$path] already exists.");
@@ -21,10 +26,9 @@ class MakeControllerCommand extends Command
             return self::FAILURE;
         }
 
-        $subdirectory = dirname($name) === '.' ? '' : '\\'.str_replace('/', '\\', dirname($name));
-        $namespace = 'App\\Http\\Controllers'.$subdirectory;
-        $imports = ($subdirectory === '' ? '' : "use App\\Http\\Controllers\\Controller;\n").'use Legaci\\Http\\Request;';
+        $namespace = rtrim('App\\'.str_replace('/', '\\', dirname($name) === '.' ? '' : dirname($name)), '\\');
         $class = basename($name);
+        $uri = '/'.strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', substr($class, 0, -strlen('Controller'))));
 
         if (! is_dir(dirname($path))) {
             mkdir(dirname($path), 0755, true);
@@ -35,13 +39,14 @@ class MakeControllerCommand extends Command
 
             namespace $namespace;
 
-            $imports
+            use Legaci\Routing\Attributes\Get;
 
-            class $class extends Controller
+            final class $class
             {
-                public function index(Request \$request)
+                #[Get('$uri')]
+                public function index(): array
                 {
-                    //
+                    return [];
                 }
             }
 

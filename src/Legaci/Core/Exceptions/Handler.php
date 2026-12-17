@@ -1,8 +1,8 @@
 <?php
 
-namespace Legaci\Foundation\Exceptions;
+namespace Legaci\Core\Exceptions;
 
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Request;
 use Symfony\Component\HttpFoundation\JsonResponse;

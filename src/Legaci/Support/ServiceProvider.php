@@ -2,7 +2,7 @@
 
 namespace Legaci\Support;
 
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 
 /**
  * Providers register bindings in register() and use other services in boot(),

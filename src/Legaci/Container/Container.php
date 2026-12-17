@@ -12,7 +12,7 @@ use ReflectionNamedType;
 use ReflectionParameter;
 
 /**
- * Laravel-style service container: bindings are resolved at runtime and any
+ * The service container: bindings are resolved at runtime and any
  * concrete class can be built without registration through reflection.
  */
 class Container implements ContainerInterface

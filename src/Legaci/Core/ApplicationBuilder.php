@@ -1,0 +1,89 @@
+<?php
+
+namespace Legaci\Core;
+
+use Closure;
+use InvalidArgumentException;
+use Legaci\Http\Middleware;
+use Legaci\Routing\Router;
+
+class ApplicationBuilder
+{
+    public function __construct(protected Application $app)
+    {
+    }
+
+    /**
+     * Register routes once the application has booted.
+     *
+     * $controllers is a directory inside app/ whose *Controller.php classes
+     * declare routes with attributes. $routes is an optional file of routes
+     * defined in code. Both get the "api" middleware group and $prefix.
+     * $health registers a GET route that answers {"status": "ok"}.
+     */
+    public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = ''): static
+    {
+        $this->app->booted(function (Router $router) use ($controllers, $routes, $health, $prefix) {
+            if ($health !== null) {
+                $router->get($health, fn () => ['status' => 'ok'])->name('health');
+            }
+
+            $router->group(['middleware' => 'api', 'prefix' => $prefix], function (Router $router) use ($controllers, $routes) {
+                if ($controllers !== null) {
+                    $router->discover($controllers, $this->namespaceFor($controllers));
+                }
+
+                if ($routes !== null) {
+                    $router->group([], $routes);
+                }
+            });
+        });
+
+        return $this;
+    }
+
+    /**
+     * Configure global middleware, middleware groups, and aliases:
+     * ->withMiddleware(fn (Middleware $middleware) => $middleware->append(...)).
+     */
+    public function withMiddleware(Closure $callback): static
+    {
+        $callback($this->app->make(Middleware::class));
+
+        return $this;
+    }
+
+    /**
+     * @param  list<class-string>  $providers
+     */
+    public function withProviders(array $providers): static
+    {
+        foreach ($providers as $provider) {
+            $this->app->register($provider);
+        }
+
+        return $this;
+    }
+
+    public function create(): Application
+    {
+        return $this->app;
+    }
+
+    /**
+     * Map a directory inside app/ to its namespace under App\.
+     */
+    protected function namespaceFor(string $directory): string
+    {
+        $appPath = realpath($this->app->path());
+        $resolved = realpath($directory);
+
+        if ($appPath === false || $resolved === false || ! str_starts_with($resolved.DIRECTORY_SEPARATOR, $appPath.DIRECTORY_SEPARATOR)) {
+            throw new InvalidArgumentException("Controller directory [$directory] must be inside [{$this->app->path()}].");
+        }
+
+        $relative = trim(substr($resolved, strlen($appPath)), DIRECTORY_SEPARATOR);
+
+        return rtrim('App\\'.str_replace(DIRECTORY_SEPARATOR, '\\', $relative), '\\');
+    }
+}

@@ -1,6 +1,6 @@
 <?php
 
-// Router script for `php artisan serve`: serve real files from public/,
+// Router script for `php legaci serve`: serve real files from public/,
 // send everything else to the front controller.
 $uri = urldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?? '/');
 

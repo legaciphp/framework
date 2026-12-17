@@ -2,11 +2,10 @@
 
 namespace Legaci\Console;
 
-use Closure;
 use Legaci\Console\Commands\MakeControllerCommand;
 use Legaci\Console\Commands\RouteListCommand;
 use Legaci\Console\Commands\ServeCommand;
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 use ReflectionClass;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Command\Command as SymfonyCommand;
@@ -16,9 +15,9 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Runs Artisan-style commands on Symfony Console. Commands come from the
- * framework, from app/Console/Commands (discovered automatically), and from
- * closures in routes/console.php.
+ * Runs the `legaci` command-line tool on Symfony Console. Commands come from
+ * the framework, from app/Console/Commands (discovered automatically), and
+ * from service providers that call add().
  */
 class Kernel
 {
@@ -63,14 +62,6 @@ class Kernel
         return $this->lastOutput;
     }
 
-    public function command(string $signature, Closure $callback): ClosureCommand
-    {
-        $command = new ClosureCommand($signature, $callback);
-        $this->add($command);
-
-        return $command;
-    }
-
     public function add(SymfonyCommand $command): void
     {
         if ($command instanceof Command) {
@@ -80,21 +71,13 @@ class Kernel
         $this->console ? $this->console->addCommand($command) : $this->pending[] = $command;
     }
 
-    /**
-     * Load a file of closure commands, such as routes/console.php.
-     */
-    public function load(string $file): void
-    {
-        (static fn () => require $file)();
-    }
-
     protected function getConsole(): ConsoleApplication
     {
         if ($this->console !== null) {
             return $this->console;
         }
 
-        $this->console = new ConsoleApplication('Legaci Framework', Application::VERSION);
+        $this->console = new ConsoleApplication('Legaci', Application::VERSION);
         $this->console->setAutoExit(false);
         $this->console->setCatchExceptions(! $this->app->runningUnitTests());
 

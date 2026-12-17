@@ -1,6 +1,6 @@
 <?php
 
-namespace Legaci\Foundation;
+namespace Legaci\Core;
 
 use Legaci\Config\Repository;
 use Legaci\Console\Kernel as ConsoleKernel;
@@ -8,7 +8,6 @@ use Legaci\Container\Container;
 use Legaci\Http\Kernel as HttpKernel;
 use Legaci\Http\Request;
 use Legaci\Routing\RoutingServiceProvider;
-use Legaci\Support\Facades\Facade;
 use Legaci\Support\ServiceProvider;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Input\InputInterface;
@@ -47,13 +46,11 @@ class Application extends Container
         $this->singleton(HttpKernel::class);
         $this->singleton(ConsoleKernel::class);
 
-        Facade::setFacadeApplication($this);
-
         $this->register(RoutingServiceProvider::class);
     }
 
     /**
-     * Start configuring an application, Laravel 11 style:
+     * Start configuring an application:
      * Application::configure(dirname(__DIR__))->withRouting(...)->create().
      */
     public static function configure(string $basePath): ApplicationBuilder

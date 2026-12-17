@@ -6,7 +6,7 @@ use Legaci\Routing\Route;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 
 /**
- * Symfony's request with Laravel's input API on top.
+ * Symfony's request with input helpers for API payloads.
  */
 class Request extends SymfonyRequest
 {

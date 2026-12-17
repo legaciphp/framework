@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use Closure;
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 use Legaci\Http\Kernel;
 use Legaci\Http\Middleware;
 use Legaci\Http\Request;

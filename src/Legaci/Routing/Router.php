@@ -3,6 +3,7 @@
 namespace Legaci\Routing;
 
 use Closure;
+use FilesystemIterator;
 use InvalidArgumentException;
 use JsonSerializable;
 use Legaci\Container\Container;
@@ -10,6 +11,12 @@ use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Middleware;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
+use Legaci\Routing\Attributes\Route as RouteAttribute;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use ReflectionAttribute;
+use ReflectionClass;
+use ReflectionMethod;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
@@ -21,7 +28,8 @@ use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Registers routes with Laravel's API and matches them with Symfony Routing.
+ * Registers routes, from code or from attributes on controllers, and matches
+ * them with Symfony Routing.
  *
  * @method RouteRegistrar prefix(string $prefix)
  * @method RouteRegistrar name(string $name)
@@ -108,6 +116,55 @@ class Router
             $routes instanceof Closure ? $routes($this) : (static fn (Router $router) => require $routes)($this);
         } finally {
             array_pop($this->groupStack);
+        }
+    }
+
+    /**
+     * Register the attribute routes of every *Controller.php class under
+     * $directory, whose classes live in $namespace. Files load in path
+     * order, so matching order is the same on every machine.
+     */
+    public function discover(string $directory, string $namespace): void
+    {
+        $directory = rtrim($directory, '\/');
+        $files = [];
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if (str_ends_with($file->getFilename(), 'Controller.php')) {
+                $files[] = substr($file->getPathname(), strlen($directory) + 1, -4);
+            }
+        }
+
+        sort($files);
+
+        foreach ($files as $relative) {
+            $class = rtrim($namespace, '\\').'\\'.str_replace(DIRECTORY_SEPARATOR, '\\', $relative);
+
+            if (class_exists($class)) {
+                $this->registerController($class);
+            }
+        }
+    }
+
+    /**
+     * Register the routes declared with attributes on a controller's public
+     * methods. A route on __invoke points at the class itself.
+     */
+    public function registerController(string $class): void
+    {
+        foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            foreach ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
+                $definition = $attribute->newInstance();
+                $action = $method->getName() === '__invoke' ? $class : [$class, $method->getName()];
+
+                $route = $this->addRoute($definition->methods, $definition->uri, $action)
+                    ->middleware($definition->middleware)
+                    ->where($definition->where);
+
+                if ($definition->name !== null) {
+                    $route->name($definition->name);
+                }
+            }
         }
     }
 

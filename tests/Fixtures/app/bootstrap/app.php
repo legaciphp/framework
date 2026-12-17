@@ -1,15 +1,12 @@
 <?php
 
-use Legaci\Foundation\Application;
-use Legaci\Http\Middleware;
+use Legaci\Core\Application;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        api: __DIR__.'/../routes/api.php',
-        commands: __DIR__.'/../routes/console.php',
+        controllers: __DIR__.'/../app',
+        routes: __DIR__.'/../routes/api.php',
         health: '/up',
+        prefix: 'v1',
     )
-    ->withMiddleware(function (Middleware $middleware) {
-        //
-    })
     ->create();

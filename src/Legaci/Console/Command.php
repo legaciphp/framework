@@ -2,7 +2,7 @@
 
 namespace Legaci\Console;
 
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 use Symfony\Component\Console\Command\Command as SymfonyCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -11,7 +11,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * A Symfony console command defined Laravel style: a $signature such as
+ * A Symfony console command defined by a $signature such as
  * "mail:send {user : The user ID} {--queue=default}" and a handle() method
  * whose dependencies are injected.
  */

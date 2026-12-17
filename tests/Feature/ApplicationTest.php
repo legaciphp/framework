@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use Legaci\Console\Kernel as ConsoleKernel;
-use Legaci\Foundation\Application;
+use Legaci\Core\Application;
 use Legaci\Http\Kernel;
 use Legaci\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -18,26 +18,38 @@ class ApplicationTest extends TestCase
         return require __DIR__.'/../Fixtures/app/bootstrap/app.php';
     }
 
-    public function test_the_root_endpoint_answers_json_from_config(): void
+    protected function get(Application $app, string $uri): array
     {
-        $app = $this->createApplication();
-        $kernel = $app->make(Kernel::class);
+        $response = $app->make(Kernel::class)->handle(Request::create($uri));
 
-        $response = $kernel->handle(Request::create('/'));
-
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame('application/json', $response->headers->get('Content-Type'));
-        $this->assertSame(config('app.name'), json_decode($response->getContent(), true)['name']);
-        $this->assertSame('{"status":"ok"}', $kernel->handle(Request::create('/up'))->getContent());
-        $this->assertSame('testing', $app->environment());
-        $this->assertSame('http://localhost/', route('home'));
+        return [$response->getStatusCode(), json_decode($response->getContent(), true) ?? $response->getContent()];
     }
 
-    public function test_closure_commands_from_routes_console_run(): void
+    public function test_controllers_in_feature_folders_are_discovered_under_the_prefix(): void
     {
-        $artisan = $this->createApplication()->make(ConsoleKernel::class);
+        $app = $this->createApplication();
 
-        $this->assertSame(0, $artisan->call('inspire'));
-        $this->assertStringContainsString('Simplicity is the ultimate sophistication', $artisan->output());
+        $this->assertSame([200, ['name' => 'Legaci', 'version' => Application::VERSION]], $this->get($app, '/v1'));
+        $this->assertSame([200, ['id' => 42]], $this->get($app, '/v1/users/42'));
+        $this->assertSame([404, ['message' => 'Not Found']], $this->get($app, '/v1/users/abc'));
+        $this->assertSame([404, ['message' => 'Not Found']], $this->get($app, '/'));
+        $this->assertSame('/v1/me', route('users.me', absolute: false));
+        $this->assertSame('testing', $app->environment());
+    }
+
+    public function test_a_routes_file_and_the_health_check_work_alongside_controllers(): void
+    {
+        $app = $this->createApplication();
+
+        $this->assertSame([200, 'pong'], $this->get($app, '/v1/ping'));
+        $this->assertSame([200, ['status' => 'ok']], $this->get($app, '/up'));
+    }
+
+    public function test_command_classes_in_app_console_commands_are_discovered(): void
+    {
+        $console = $this->createApplication()->make(ConsoleKernel::class);
+
+        $this->assertSame(0, $console->call('greet', ['name' => 'Ada', '--shout' => true]));
+        $this->assertSame("HELLO ADA\n", $console->output());
     }
 }

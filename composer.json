@@ -21,12 +21,13 @@
             "Legaci\\": "src/Legaci/"
         },
         "files": [
-            "src/Legaci/Foundation/helpers.php"
+            "src/Legaci/Core/helpers.php"
         ]
     },
     "autoload-dev": {
         "psr-4": {
-            "Tests\\": "tests/"
+            "Tests\\": "tests/",
+            "App\\": "tests/Fixtures/app/app/"
         }
     },
     "extra": {

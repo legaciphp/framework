@@ -2,8 +2,8 @@
 
 namespace Legaci\Http;
 
-use Legaci\Foundation\Application;
-use Legaci\Foundation\Exceptions\Handler;
+use Legaci\Core\Application;
+use Legaci\Core\Exceptions\Handler;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Router;
 use Symfony\Component\HttpFoundation\Response;

@@ -1,0 +1,14 @@
+<?php
+
+namespace Legaci\Routing\Attributes;
+
+use Attribute;
+
+#[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
+class Put extends Route
+{
+    public function __construct(string $uri, ?string $name = null, string|array $middleware = [], array $where = [])
+    {
+        parent::__construct(['PUT'], $uri, $name, $middleware, $where);
+    }
+}
