@@ -1,0 +1,124 @@
+<?php
+
+namespace Tests\Feature;
+
+use Closure;
+use Legaci\Foundation\Application;
+use Legaci\Http\Kernel;
+use Legaci\Http\Middleware;
+use Legaci\Http\Request;
+use Legaci\Routing\Router;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Response;
+
+class UserController
+{
+    public function show(Request $request, int $id): array
+    {
+        return ['id' => $id, 'tab' => $request->input('tab', 'profile'), 'route' => $request->route()->getName()];
+    }
+}
+
+class InvokableController
+{
+    public function __invoke(string $slug): string
+    {
+        return "post:$slug";
+    }
+}
+
+class TagMiddleware
+{
+    public function handle(Request $request, Closure $next, string ...$tags): Response
+    {
+        $response = $next($request);
+        $response->headers->set('X-Trace', trim($response->headers->get('X-Trace').','.implode('+', $tags), ','));
+
+        return $response;
+    }
+}
+
+class RoutingTest extends TestCase
+{
+    protected Application $app;
+
+    protected Router $router;
+
+    protected function setUp(): void
+    {
+        $this->app = new Application(sys_get_temp_dir().'/legaci-routing-test');
+        $this->router = $this->app->make(Router::class);
+    }
+
+    protected function send(string $method, string $uri): Response
+    {
+        $request = Request::create($uri, $method);
+
+        return $this->app->make(Kernel::class)->handle($request);
+    }
+
+    public function test_controller_receives_route_parameters_and_the_request(): void
+    {
+        $this->router->get('/users/{id}', [UserController::class, 'show'])->name('users.show')->whereNumber('id');
+
+        $response = $this->send('GET', '/users/42?tab=billing');
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['id' => 42, 'tab' => 'billing', 'route' => 'users.show'], json_decode($response->getContent(), true));
+        $this->assertSame(404, $this->send('GET', '/users/abc')->getStatusCode());
+    }
+
+    public function test_optional_parameters_fall_back_to_the_closure_default(): void
+    {
+        $this->router->get('/greet/{name?}', fn (?string $name = 'stranger') => "Hello {$name}");
+
+        $this->assertSame('Hello Ada', $this->send('GET', '/greet/Ada')->getContent());
+        $this->assertSame('Hello stranger', $this->send('GET', '/greet')->getContent());
+    }
+
+    public function test_nested_groups_combine_prefixes_names_and_middleware_in_order(): void
+    {
+        $this->app->make(Middleware::class)->alias(['tag' => TagMiddleware::class]);
+
+        $this->router->prefix('admin')->name('admin.')->middleware('tag:outer')->group(function (Router $router) {
+            $router->group(['prefix' => 'posts', 'as' => 'posts.', 'middleware' => 'tag:inner'], function (Router $router) {
+                $router->get('{slug}', InvokableController::class)->name('show')->middleware('tag:route,extra');
+            });
+        });
+
+        $response = $this->send('GET', '/admin/posts/hello-world');
+
+        $this->assertSame('post:hello-world', $response->getContent());
+        // The innermost middleware sets the header first on the way out.
+        $this->assertSame('route+extra,inner,outer', $response->headers->get('X-Trace'));
+        $this->assertSame('/admin/posts/hello-world', $this->router->url('admin.posts.show', ['slug' => 'hello-world'], absolute: false));
+    }
+
+    public function test_unmatched_routes_and_methods_render_http_errors(): void
+    {
+        $this->router->post('/orders', fn () => 'created');
+
+        $notFound = $this->send('GET', '/nope');
+        $wrongMethod = $this->send('GET', '/orders');
+
+        $this->assertSame(404, $notFound->getStatusCode());
+        $this->assertSame(['message' => 'Not Found'], json_decode($notFound->getContent(), true));
+        $this->assertSame(405, $wrongMethod->getStatusCode());
+        $this->assertSame('POST', $wrongMethod->headers->get('Allow'));
+        $this->assertSame(['message' => 'Method Not Allowed'], json_decode($wrongMethod->getContent(), true));
+    }
+
+    public function test_abort_exceptions_and_empty_results_become_json_responses(): void
+    {
+        $this->router->get('/secret', fn () => abort(403, 'Nope'));
+        $this->router->get('/broken', fn () => throw new \LogicException('internal detail'));
+        $this->router->delete('/orders/{id}', fn (int $id) => null);
+
+        $this->assertSame(403, $this->send('GET', '/secret')->getStatusCode());
+
+        $broken = $this->send('GET', '/broken');
+        $this->assertSame(500, $broken->getStatusCode());
+        $this->assertSame(['message' => 'Server Error'], json_decode($broken->getContent(), true));
+        $this->assertSame(204, $this->send('DELETE', '/orders/9')->getStatusCode());
+    }
+}
