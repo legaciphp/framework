@@ -1,7 +1,9 @@
 {
-    "name": "legaci/legaci",
-    "description": "Legaci: a Laravel-style PHP framework built on Symfony components.",
-    "type": "project",
+    "name": "legaci/framework",
+    "description": "The Legaci framework: an API-first PHP framework built on Symfony components.",
+    "type": "library",
+    "keywords": ["framework", "api", "legaci", "symfony"],
+    "homepage": "https://github.com/legaciphp/framework",
     "license": "MIT",
     "require": {
         "php": "^8.2",
@@ -16,8 +18,7 @@
     },
     "autoload": {
         "psr-4": {
-            "Legaci\\": "src/Legaci/",
-            "App\\": "app/"
+            "Legaci\\": "src/Legaci/"
         },
         "files": [
             "src/Legaci/Foundation/helpers.php"
@@ -28,10 +29,12 @@
             "Tests\\": "tests/"
         }
     },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.1.x-dev"
+        }
+    },
     "scripts": {
-        "post-root-package-install": [
-            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
-        ],
         "test": "phpunit"
     },
     "config": {

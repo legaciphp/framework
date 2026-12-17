@@ -9,13 +9,13 @@ use Legaci\Http\Request;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Boots the real application skeleton from bootstrap/app.php.
+ * Boots a minimal application the way the legaci/legaci starter app does.
  */
 class ApplicationTest extends TestCase
 {
     protected function createApplication(): Application
     {
-        return require __DIR__.'/../../bootstrap/app.php';
+        return require __DIR__.'/../Fixtures/app/bootstrap/app.php';
     }
 
     public function test_the_root_endpoint_answers_json_from_config(): void

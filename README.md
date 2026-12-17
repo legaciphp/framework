@@ -4,28 +4,14 @@ Legaci is an API-first PHP framework. It takes Laravel's developer experience (a
 
 Every response and every error is JSON by default.
 
-## Quick start
+This repository is the framework package, `legaci/framework`. To start a new API, use the starter app at [legaciphp/legaci](https://github.com/legaciphp/legaci).
 
-```bash
-composer install
-cp .env.example .env
-php artisan serve
-curl http://127.0.0.1:8000/
-```
+## Packages
 
-## Layout
-
-| Path | Purpose |
-| --- | --- |
-| `app/` | Your application code (`App\` namespace): controllers, providers, commands |
-| `bootstrap/app.php` | Configures the application: routes, middleware, providers |
-| `bootstrap/providers.php` | Service providers to register |
-| `config/` | Config files, read with `config('app.name')` |
-| `routes/api.php` | HTTP routes |
-| `routes/console.php` | Closure commands |
-| `public/index.php` | HTTP front controller |
-| `artisan` | Console entry point |
-| `src/Legaci/` | The framework itself (`Legaci\` namespace) |
+| Package | Repository | Contents |
+| --- | --- | --- |
+| `legaci/framework` | [legaciphp/framework](https://github.com/legaciphp/framework) | The framework (`Legaci\` namespace) |
+| `legaci/legaci` | [legaciphp/legaci](https://github.com/legaciphp/legaci) | The starter app |
 
 ## Routing
 
