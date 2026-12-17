@@ -181,6 +181,8 @@ frankenphp php-server --root public --worker public/index.php
 
 Set `MAX_REQUESTS` to restart each worker after that many requests, as a guard against slow memory leaks in your own code or libraries.
 
+Set `LEGACI_FRESH_APP=1` to boot a new app after every request, so no service, config change, or cached value outlives a request. Use it to run code that isn't yet known to be worker-safe: it still skips PHP's per-request startup, at about half the throughput of the default mode. Between requests the worker collects garbage only once enough cycles build up, and resets the peak memory figure that `memory_get_peak_usage()` reports.
+
 After each request, Legaci:
 
 - forgets the request and services bound with `scoped()`
