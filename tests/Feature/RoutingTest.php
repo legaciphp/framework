@@ -95,6 +95,17 @@ class RoutingTest extends TestCase
         $this->assertSame('/admin/posts/hello-world', $this->router->url('admin.posts.show', ['slug' => 'hello-world'], absolute: false));
     }
 
+    public function test_routes_added_after_routes_were_compiled_still_match(): void
+    {
+        $this->router->get('/first', fn () => 'first');
+        $this->assertSame('first', $this->send('GET', '/first')->getContent());
+
+        $this->router->get('/second', fn () => 'second')->name('second');
+
+        $this->assertSame('second', $this->send('GET', '/second')->getContent());
+        $this->assertSame('/second', $this->router->url('second', absolute: false));
+    }
+
     public function test_unmatched_routes_and_methods_render_http_errors(): void
     {
         $this->router->post('/orders', fn () => 'created');

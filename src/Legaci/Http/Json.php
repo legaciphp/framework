@@ -5,7 +5,7 @@ namespace Legaci\Http;
 use BackedEnum;
 use DateTimeInterface;
 use JsonSerializable;
-use ReflectionObject;
+use ReflectionClass;
 use ReflectionProperty;
 use stdClass;
 use UnitEnum;
@@ -19,6 +19,9 @@ use UnitEnum;
  */
 final class Json
 {
+    /** @var array<class-string, array<string, string>> Declared public property names to JSON names, per class. */
+    private array $fieldNames = [];
+
     public function __construct(private FieldNames $names = new FieldNames())
     {
     }
@@ -41,17 +44,31 @@ final class Json
      */
     private function normalizeObject(object $value): array|stdClass
     {
+        $names = $this->fieldNames[$value::class] ??= $this->describe($value);
         $data = [];
 
-        foreach ((new ReflectionObject($value))->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
-            if ($property->isStatic() || ! $property->isInitialized($value)) {
-                continue;
-            }
-
-            $name = $property->isDefault() ? $this->names->for($property) : $property->getName();
-            $data[$name] = $this->normalize($property->getValue($value));
+        // From this scope, get_object_vars() returns the public, initialized
+        // properties; dynamic ones aren't in $names and keep their own names.
+        foreach (get_object_vars($value) as $property => $item) {
+            $data[$names[$property] ?? $property] = $this->normalize($item);
         }
 
         return $data === [] ? new stdClass() : $data;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function describe(object $value): array
+    {
+        $names = [];
+
+        foreach ((new ReflectionClass($value))->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            if (! $property->isStatic()) {
+                $names[$property->getName()] = $this->names->for($property);
+            }
+        }
+
+        return $names;
     }
 }

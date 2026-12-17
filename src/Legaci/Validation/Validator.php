@@ -30,6 +30,14 @@ use ReflectionParameter;
  */
 class Validator
 {
+    /**
+     * Each Input class's fields, read by reflection once and reused: a
+     * long-running worker validates the same classes on every request.
+     *
+     * @var array<class-string, list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>}>>
+     */
+    protected array $fields = [];
+
     public function __construct(protected FieldNames $names = new FieldNames())
     {
     }
@@ -47,12 +55,12 @@ class Validator
         $arguments = [];
         $errors = [];
 
-        foreach ((new ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
-            $key = $this->names->for($parameter);
+        foreach ($this->fields[$class] ??= $this->describe($class) as $definition) {
+            $key = $definition['key'];
             $field = $path === '' ? $key : "$path.$key";
 
             try {
-                $arguments[$parameter->getName()] = $this->resolve($parameter, $data, $key, $field);
+                $arguments[$definition['parameter']->getName()] = $this->resolve($definition, $data, $field);
             } catch (ValidationException $e) {
                 $errors += $e->errors;
             }
@@ -65,9 +73,26 @@ class Validator
         return new $class(...$arguments);
     }
 
-    protected function resolve(ReflectionParameter $parameter, array $data, string $name, string $field): mixed
+    /**
+     * @return list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>}>
+     */
+    protected function describe(string $class): array
     {
-        $type = $parameter->getType();
+        return array_map(fn (ReflectionParameter $parameter) => [
+            'parameter' => $parameter,
+            'key' => $this->names->for($parameter),
+            'type' => $parameter->getType(),
+            'itemType' => ($parameter->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type,
+            'rules' => array_map(
+                fn (ReflectionAttribute $attribute) => $attribute->newInstance(),
+                $parameter->getAttributes(Rule::class, ReflectionAttribute::IS_INSTANCEOF),
+            ),
+        ], (new ReflectionClass($class))->getConstructor()?->getParameters() ?? []);
+    }
+
+    protected function resolve(array $definition, array $data, string $field): mixed
+    {
+        ['parameter' => $parameter, 'key' => $name, 'type' => $type] = $definition;
         $value = $data[$name] ?? null;
 
         if ($value === null) {
@@ -83,13 +108,12 @@ class Validator
             throw new LogicException("Input field [$field] must have a single type; union and intersection types are not supported.");
         }
 
-        $itemType = ($parameter->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type;
-        $value = $this->cast($type?->getName() ?? 'mixed', $value, $field, $itemType);
+        $value = $this->cast($type?->getName() ?? 'mixed', $value, $field, $definition['itemType']);
 
         $messages = [];
 
-        foreach ($parameter->getAttributes(Rule::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
-            if (($message = $attribute->newInstance()->validate($value)) !== null) {
+        foreach ($definition['rules'] as $rule) {
+            if (($message = $rule->validate($value)) !== null) {
                 $messages[] = $message;
             }
         }

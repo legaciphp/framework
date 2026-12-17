@@ -25,10 +25,14 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
+use Symfony\Component\Routing\Generator\CompiledUrlGenerator;
+use Symfony\Component\Routing\Generator\Dumper\CompiledUrlGeneratorDumper;
 use Symfony\Component\Routing\Generator\UrlGenerator;
-use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\Matcher\CompiledUrlMatcher;
+use Symfony\Component\Routing\Matcher\Dumper\CompiledUrlMatcherDumper;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
+use WeakMap;
 
 /**
  * Registers routes, from code or from attributes on controllers, and matches
@@ -42,6 +46,12 @@ class Router
 {
     /** @var list<Route> */
     protected array $routes = [];
+
+    /** @var WeakMap<Route, array<string, class-string<Input>>>|null Each route's Input parameters, found once. */
+    protected ?WeakMap $inputParameters = null;
+
+    /** @var array{matcher: array, generator: array}|null */
+    protected ?array $compiled = null;
 
     /** @var list<array{prefix: string, middleware: list<string>, as: string}> */
     protected array $groupStack = [];
@@ -97,6 +107,8 @@ class Router
         $route = (new Route($methods, $this->joinUri($group['prefix'], $uri), $action))
             ->middleware($group['middleware'])
             ->name($group['as']);
+
+        $this->compiled = null;
 
         return $this->routes[] = $route;
     }
@@ -229,14 +241,23 @@ class Router
      */
     protected function resolveInputs(Route $route, Request $request): array
     {
+        $this->inputParameters ??= new WeakMap();
         $inputs = [];
 
-        foreach ($route->reflectAction()->getParameters() as $parameter) {
-            $type = $parameter->getType();
+        if (! isset($this->inputParameters[$route])) {
+            $this->inputParameters[$route] = [];
 
-            if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {
-                $inputs[$parameter->getName()] = $this->container->make(Validator::class)->make($type->getName(), $request->all());
+            foreach ($route->reflectAction()->getParameters() as $parameter) {
+                $type = $parameter->getType();
+
+                if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {
+                    $this->inputParameters[$route][$parameter->getName()] = $type->getName();
+                }
             }
+        }
+
+        foreach ($this->inputParameters[$route] as $name => $class) {
+            $inputs[$name] = $this->container->make(Validator::class)->make($class, $request->all());
         }
 
         return $inputs;
@@ -252,7 +273,7 @@ class Router
             : new RequestContext();
 
         try {
-            return (new UrlGenerator($this->compile(), $context))
+            return (new CompiledUrlGenerator($this->compiled()['generator'], $context))
                 ->generate($name, $parameters, $absolute ? UrlGenerator::ABSOLUTE_URL : UrlGenerator::ABSOLUTE_PATH);
         } catch (RouteNotFoundException) {
             throw new InvalidArgumentException("Route [$name] not defined.");
@@ -279,7 +300,7 @@ class Router
      */
     protected function findRoute(Request $request): array
     {
-        $matcher = new UrlMatcher($this->compile(), (new RequestContext())->fromRequest($request));
+        $matcher = new CompiledUrlMatcher($this->compiled()['matcher'], (new RequestContext())->fromRequest($request));
 
         try {
             $attributes = $matcher->matchRequest($request);
@@ -294,6 +315,26 @@ class Router
         $parameters = array_filter($attributes, fn (mixed $value, string $key) => $key[0] !== '_' && $value !== null, ARRAY_FILTER_USE_BOTH);
 
         return [$this->routes[$attributes['_index']], $parameters];
+    }
+
+    /**
+     * The routes compiled for Symfony's matcher and URL generator, built once
+     * and rebuilt only after a route is added. Compiling turns every route
+     * into regular expressions, which is too slow to repeat per request.
+     *
+     * @return array{matcher: array, generator: array}
+     */
+    protected function compiled(): array
+    {
+        if ($this->compiled === null) {
+            $collection = $this->compile();
+            $this->compiled = [
+                'matcher' => (new CompiledUrlMatcherDumper($collection))->getCompiledRoutes(),
+                'generator' => (new CompiledUrlGeneratorDumper($collection))->getCompiledRoutes(),
+            ];
+        }
+
+        return $this->compiled;
     }
 
     protected function compile(): RouteCollection

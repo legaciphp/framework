@@ -10,6 +10,7 @@ use ReflectionFunctionAbstract;
 use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
+use WeakMap;
 
 /**
  * The service container: bindings are resolved at runtime and any
@@ -30,6 +31,15 @@ class Container implements ContainerInterface
 
     /** @var list<string> Bindings shared only within one request. */
     protected array $scoped = [];
+
+    /** @var array<string, array{ReflectionMethod, list<ReflectionParameter>}|false> Constructors by class; false when there is none. */
+    protected array $constructors = [];
+
+    /** @var array<string, array{ReflectionMethod, list<ReflectionParameter>}> Methods by "Class::method". */
+    protected array $methods = [];
+
+    /** @var WeakMap<Closure, array{ReflectionFunction, list<ReflectionParameter>}>|null */
+    protected ?WeakMap $closures = null;
 
     /** @var list<string> Classes currently being built, to detect cycles. */
     protected array $buildStack = [];
@@ -160,10 +170,15 @@ class Container implements ContainerInterface
                 : "Target class [$concrete] does not exist.");
         }
 
-        $reflector = new ReflectionClass($concrete);
+        if (! isset($this->constructors[$concrete])) {
+            $reflector = new ReflectionClass($concrete);
 
-        if (! $reflector->isInstantiable()) {
-            throw new BindingResolutionException("Target [$concrete] is not instantiable.");
+            if (! $reflector->isInstantiable()) {
+                throw new BindingResolutionException("Target [$concrete] is not instantiable.");
+            }
+
+            $constructor = $reflector->getConstructor();
+            $this->constructors[$concrete] = $constructor === null ? false : [$constructor, $constructor->getParameters()];
         }
 
         if (in_array($concrete, $this->buildStack, true)) {
@@ -172,16 +187,15 @@ class Container implements ContainerInterface
             );
         }
 
-        $constructor = $reflector->getConstructor();
-
-        if ($constructor === null) {
+        if ($this->constructors[$concrete] === false) {
             return new $concrete();
         }
 
+        [$constructor, $list] = $this->constructors[$concrete];
         $this->buildStack[] = $concrete;
 
         try {
-            return $reflector->newInstanceArgs($this->resolveParameters($constructor, $parameters));
+            return new $concrete(...$this->resolveParameters($constructor, $parameters, $list));
         } finally {
             array_pop($this->buildStack);
         }
@@ -205,18 +219,54 @@ class Container implements ContainerInterface
             $callback = [$callback, '__invoke'];
         }
 
-        $reflector = is_array($callback)
-            ? new ReflectionMethod($callback[0], $callback[1])
-            : new ReflectionFunction(Closure::fromCallable($callback));
+        [$reflector, $list] = $this->reflectCallable($callback);
 
-        return $callback(...$this->resolveParameters($reflector, $parameters));
+        return $callback(...$this->resolveParameters($reflector, $parameters, $list));
     }
 
-    protected function resolveParameters(ReflectionFunctionAbstract $function, array $parameters): array
+    /**
+     * Reflect a callable once and reuse the result: in a long-running worker,
+     * the same controllers and constructors are reflected on every request.
+     *
+     * @return array{ReflectionFunctionAbstract, list<ReflectionParameter>}
+     */
+    protected function reflectCallable(callable|array $callback): array
+    {
+        if (is_array($callback)) {
+            $key = (is_object($callback[0]) ? $callback[0]::class : $callback[0]).'::'.$callback[1];
+
+            if (! isset($this->methods[$key])) {
+                $method = new ReflectionMethod($callback[0], $callback[1]);
+                $this->methods[$key] = [$method, $method->getParameters()];
+            }
+
+            return $this->methods[$key];
+        }
+
+        if (! $callback instanceof Closure) {
+            $function = new ReflectionFunction(Closure::fromCallable($callback));
+
+            return [$function, $function->getParameters()];
+        }
+
+        $this->closures ??= new WeakMap();
+
+        if (! isset($this->closures[$callback])) {
+            $function = new ReflectionFunction($callback);
+            $this->closures[$callback] = [$function, $function->getParameters()];
+        }
+
+        return $this->closures[$callback];
+    }
+
+    /**
+     * @param  list<ReflectionParameter>  $list  The function's parameters
+     */
+    protected function resolveParameters(ReflectionFunctionAbstract $function, array $parameters, array $list): array
     {
         $arguments = [];
 
-        foreach ($function->getParameters() as $parameter) {
+        foreach ($list as $parameter) {
             if ($parameter->isVariadic()) {
                 break;
             }
