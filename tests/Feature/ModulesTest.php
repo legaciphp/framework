@@ -150,6 +150,33 @@ class ModulesTest extends TestCase
         Application::configure($base)->withModules()->create()->bootstrap();
     }
 
+    public function test_a_new_module_comes_with_a_test_on_the_apps_test_case_when_it_has_one(): void
+    {
+        $make = function (string $name, bool $appTestCase): string {
+            $base = sys_get_temp_dir().'/legaci-make-'.bin2hex(random_bytes(4));
+            mkdir("$base/tests", 0777, true);
+            $appTestCase && file_put_contents("$base/tests/TestCase.php", '<?php');
+            $console = Application::configure($base)->withModules()->create()->make(\Legaci\Console\Kernel::class);
+            $this->assertSame(0, $console->call('make:module', ['name' => $name]), $console->output());
+            [$domain, $module] = explode('/', $name);
+            $file = "$base/domains/$domain/$module/tests/{$module}Test.php";
+            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($file), $lint, $status);
+            $this->assertSame(0, $status, implode("\n", $lint));
+
+            return file_get_contents($file);
+        };
+
+        $standalone = $make('Commerce/Billing', appTestCase: false);
+        $this->assertStringContainsString("namespace Billing\\Tests;\n\nuse Billing\\BillingModule;\nuse Legaci\\Core\\Application;\nuse Legaci\\Modules\\Modules;\nuse Legaci\\Testing\\MakesRequests;\nuse PHPUnit\\Framework\\TestCase;\n", $standalone);
+        $this->assertStringContainsString("class BillingTest extends TestCase\n{\n    use MakesRequests;\n", $standalone);
+        $this->assertStringContainsString("get('/billing/items'", $standalone);
+
+        $onAppTestCase = $make('Commerce/LineItems', appTestCase: true);
+        $this->assertStringContainsString("use Legaci\\Modules\\Modules;\nuse LineItems\\LineItemsModule;\nuse Tests\\TestCase;\n", $onAppTestCase);
+        $this->assertStringContainsString("class LineItemsTest extends TestCase\n{\n    public function test_the_module_is_loaded(): void", $onAppTestCase);
+        $this->assertStringNotContainsString('MakesRequests', $onAppTestCase);
+    }
+
     public function test_an_unloadable_module_says_whether_to_map_it_or_dump_the_autoloader(): void
     {
         $base = sys_get_temp_dir().'/legaci-ghost-'.bin2hex(random_bytes(4));

@@ -254,7 +254,7 @@ final class PublishingModule extends Module
 
 Events let a module react to another without depending on it, across domains too. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
 
-`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain and adds its namespace to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
+`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain, with a first test in `tests/BillingTest.php` on your `Tests\TestCase` (or on `MakesRequests` when the app has none), and adds its namespaces to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
 
 ## Database
 
