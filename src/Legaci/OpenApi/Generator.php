@@ -11,6 +11,7 @@ use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Http\Throttle;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Legaci\Modules\Modules;
 use Legaci\Pagination\Page;
 use Legaci\Pagination\PageMeta;
@@ -173,9 +174,12 @@ final class Generator
                 $refs = array_map($this->ref(...), $inputs);
                 $required = array_filter($inputs, fn (string $class) => ($this->schemas[$this->schemaName($class)]['required'] ?? []) !== []);
 
+                // Files travel in a multipart form; everything else as JSON.
+                $files = array_filter($inputs, fn (string $class) => $this->hasFiles($this->schemas[$this->schemaName($class)]));
+
                 $operation['requestBody'] = [
                     'required' => $required !== [],
-                    'content' => ['application/json' => ['schema' => count($refs) === 1 ? $refs[0] : ['allOf' => $refs]]],
+                    'content' => [($files === [] ? 'application/json' : 'multipart/form-data') => ['schema' => count($refs) === 1 ? $refs[0] : ['allOf' => $refs]]],
                 ];
                 $responses['400'] = $this->errorResponse('The request body is not valid JSON.', 'Problem');
             }
@@ -414,6 +418,7 @@ final class Generator
         $schema = match (true) {
             isset(self::SCALARS[$name]) => ['type' => self::SCALARS[$name]],
             $name === 'array' => $this->arraySchema($member),
+            $name === UploadedFile::class => ['type' => 'string', 'format' => 'binary'],
             is_a($name, DateTimeInterface::class, true) => $isInput
                 ? ['type' => 'string', 'anyOf' => [['format' => 'date'], ['format' => 'date-time']]]
                 : ['type' => 'string', 'format' => 'date-time'],
@@ -462,11 +467,33 @@ final class Generator
     }
 
     /**
+     * Whether an input schema has a file field, or a list of files.
+     */
+    private function hasFiles(array|stdClass $schema): bool
+    {
+        foreach ((array) ($schema['properties'] ?? []) as $property) {
+            $property = (array) $property;
+
+            $items = (array) ($property['items'] ?? []);
+
+            if (($property['format'] ?? null) === 'binary' || ($items['format'] ?? null) === 'binary') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The schema of one #[ListOf] item: a scalar type name or a class.
      */
     private function itemSchema(string $type): array
     {
-        return isset(self::SCALARS[$type]) ? ['type' => self::SCALARS[$type]] : $this->ref($type);
+        return match (true) {
+            isset(self::SCALARS[$type]) => ['type' => self::SCALARS[$type]],
+            $type === UploadedFile::class => ['type' => 'string', 'format' => 'binary'],
+            default => $this->ref($type),
+        };
     }
 
     /**

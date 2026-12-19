@@ -471,6 +471,41 @@ $logger->warning('Payment {id} was declined.', ['id' => $payment->id]);
 
 `config/logging.php` sets the `path`, a file or a stream such as `php://stderr` for containers; the `format`, `line` for people or `json` for log collectors; and the lowest `level` kept. Unexpected exceptions are logged at the error level; HTTP errors such as 404s and validation failures are answers, not faults, so they aren't. Set `requests` to log one info entry per request, such as `GET /notes 200 in 3.1 ms`, with its route and user. A log that can't be written goes to PHP's own error log instead of failing the request. Any other PSR-3 logger, such as Monolog, can replace it by binding `LoggerInterface` in a service provider.
 
+## File uploads and storage
+
+Declare a file like any other input field, and check what it holds:
+
+```php
+final class AvatarInput implements Input
+{
+    public function __construct(
+        #[FileType(['image/png', 'image/jpeg']), MaxFileSize(2048)] public UploadedFile $avatar,
+        #[ListOf(UploadedFile::class), FileType('application/pdf')] public array $attachments = [],
+    ) {}
+}
+
+public function store(AvatarInput $input, Disk $disk): Avatar
+{
+    $path = $disk->putFile('avatars', $input->avatar);   // "avatars/3f9c…e1.png"
+    // …
+}
+```
+
+Files arrive as `multipart/form-data`, with the other fields beside them. `FileType` reads the type from the file's bytes, not its name or the type the client claimed, and takes wildcards such as `image/*`. `MaxFileSize` counts kilobytes. Both take a `message`, and on a list every file must pass. A file sent as JSON, or one PHP couldn't receive whole, such as one over `upload_max_filesize`, fails validation with a message saying why.
+
+The OpenAPI document gives a route with files a `multipart/form-data` body and each file `format: binary`. The TypeScript client takes a `Blob` or `File` for each one and sends a `FormData`. In tests, `$this->fakeFile('me.png', $bytes)` makes an upload, and `post()` sends a multipart request when the data holds one.
+
+Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage` and call `disk('s3')` for another. `putFile()` stores an upload under a random name whose extension also comes from its bytes, so `shell.php` holding a PNG is saved as `.png`. A disk also has `put()`, `get()`, `exists()`, `delete()`, `size()`, `readStream()`, `url()` when its config sets a `url`, and `filesystem()` for the rest of Flysystem.
+
+`config/storage.php` names the disks. A `local` disk keeps files under its `root`, `storage/app` by default. Any other disk gives an `adapter` closure that returns a [Flysystem](https://flysystem.thephpleague.com) adapter, so S3, Google Cloud Storage, and SFTP work once their Flysystem package is installed:
+
+```php
+'s3' => [
+    'adapter' => fn () => new AwsS3V3Adapter(new S3Client([...]), env('AWS_BUCKET')),
+    'url' => env('AWS_URL'),
+],
+```
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.

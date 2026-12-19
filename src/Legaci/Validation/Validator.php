@@ -19,6 +19,7 @@ use ReflectionClass;
 use ReflectionEnum;
 use ReflectionNamedType;
 use ReflectionParameter;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * Builds Input classes from request data. Each constructor parameter is
@@ -171,6 +172,7 @@ class Validator
                 ? $this->make($type, $value, $field)
                 : $this->fail($field, 'Must be an object.'),
             $type === DateTimeImmutable::class, $type === DateTimeInterface::class => $this->castDate($value, $field),
+            $type === UploadedFile::class => $this->castFile($value, $field),
             default => throw new LogicException("Input field [$field] has unsupported type [$type]."),
         };
     }
@@ -237,6 +239,24 @@ class Validator
         }
 
         $this->fail($field, 'Must be an ISO 8601 date, such as 2026-12-17 or 2026-12-17T09:30:00Z.');
+    }
+
+    /**
+     * A file from a multipart form that arrived whole. A file that didn't
+     * arrive at all reads as missing before this.
+     */
+    protected function castFile(mixed $value, string $field): UploadedFile
+    {
+        if (! $value instanceof UploadedFile) {
+            $this->fail($field, 'Must be a file, sent as multipart/form-data.');
+        }
+
+        return $value->isValid() ? $value : $this->fail($field, match ($value->getError()) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'The file is larger than the server accepts.',
+            UPLOAD_ERR_PARTIAL => 'The file only partly arrived; send it again.',
+            UPLOAD_ERR_NO_FILE => 'This field is required.',
+            default => 'The file could not be received.',
+        });
     }
 
     protected function fail(string $field, string $message): never

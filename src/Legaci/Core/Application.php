@@ -5,6 +5,7 @@ namespace Legaci\Core;
 use Legaci\Auth\AuthServiceProvider;
 use Legaci\Cache\CacheServiceProvider;
 use Legaci\Log\LogServiceProvider;
+use Legaci\Storage\StorageServiceProvider;
 use Legaci\Config\Repository;
 use Legaci\Database\DatabaseServiceProvider;
 use Legaci\Events\Events;
@@ -69,6 +70,7 @@ class Application extends Container
         $this->register(AuthServiceProvider::class);
         $this->register(LogServiceProvider::class);
         $this->register(CacheServiceProvider::class);
+        $this->register(StorageServiceProvider::class);
     }
 
     /**

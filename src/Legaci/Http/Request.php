@@ -20,12 +20,13 @@ class Request extends SymfonyRequest
 
     /**
      * All input: query string, then form or JSON body, which wins on conflict.
+     * A multipart form's uploaded files sit beside its fields.
      *
      * @throws MalformedJsonException when a JSON body is malformed or not an object
      */
     public function all(): array
     {
-        return array_replace($this->query->all(), $this->isJson() ? $this->json() : $this->request->all());
+        return array_replace($this->query->all(), $this->isJson() ? $this->json() : array_replace_recursive($this->request->all(), $this->files->all()));
     }
 
     protected function json(): array

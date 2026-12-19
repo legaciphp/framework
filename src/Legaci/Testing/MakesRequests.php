@@ -11,6 +11,7 @@ use Legaci\Http\Request;
 use Legaci\OpenApi\Generator;
 use Legaci\Routing\Router;
 use LogicException;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * For PHPUnit tests: sends JSON requests through the app's HTTP kernel and
@@ -62,6 +63,19 @@ trait MakesRequests
         $this->app()->bootstrap();
 
         return $this->app()->make(Router::class)->url($name, $parameters);
+    }
+
+    /**
+     * An uploaded file with these contents, to put in a request's data:
+     * $this->post('/avatars', ['avatar' => $this->fakeFile('me.png', $png)]).
+     * A request with a file is sent as multipart/form-data.
+     */
+    protected function fakeFile(string $name, string $contents, ?string $mimeType = null): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'legaci-upload-');
+        file_put_contents($path, $contents);
+
+        return new UploadedFile($path, $name, $mimeType, test: true);
     }
 
     /**
@@ -139,12 +153,18 @@ trait MakesRequests
      */
     protected function send(string $method, string $uri, ?array $json = null, array $headers = []): TestResponse
     {
-        $request = Request::create(
-            $uri,
-            $method,
-            server: $json === null ? [] : ['CONTENT_TYPE' => 'application/json'],
-            content: $json === null ? null : json_encode($json, JSON_THROW_ON_ERROR),
-        );
+        $hasFile = fn (mixed $value) => $value instanceof UploadedFile || (is_array($value) && $value !== [] && array_filter($value, fn ($item) => $item instanceof UploadedFile) === $value);
+        $files = array_filter($json ?? [], $hasFile);
+
+        // Data with files goes as a multipart form, as a browser sends it.
+        $request = $files !== []
+            ? Request::create($uri, $method, array_diff_key($json, $files), files: $files)
+            : Request::create(
+                $uri,
+                $method,
+                server: $json === null ? [] : ['CONTENT_TYPE' => 'application/json'],
+                content: $json === null ? null : json_encode($json, JSON_THROW_ON_ERROR),
+            );
         $request->headers->add(['Accept' => 'application/json', ...$this->defaultHeaders, ...$headers]);
 
         $response = new TestResponse($this->app()->make(Kernel::class)->handle($request), $request, $this->openApiDocument(...));

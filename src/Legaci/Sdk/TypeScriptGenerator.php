@@ -95,9 +95,11 @@ final class TypeScriptGenerator
         $request = [];
 
         if (isset($operation['requestBody'])) {
-            $type = $this->type($operation['requestBody']['content']['application/json']['schema']);
+            $content = $operation['requestBody']['content'];
+            $form = isset($content['multipart/form-data']);
+            $type = $this->type(($content['application/json'] ?? $content['multipart/form-data'])['schema']);
             $parameters[] = $operation['requestBody']['required'] ? "body: $type" : "body: $type = {}";
-            $request[] = 'body';
+            $request[] = $form ? 'body, form: true' : 'body';
         }
 
         if ($query !== []) {
@@ -262,6 +264,7 @@ final class TypeScriptGenerator
             // Responses carry date-times, which the client revives; inputs
             // accept a Date, which JSON.stringify sends as ISO 8601, or a string.
             'string' => match (true) {
+                ($schema['format'] ?? null) === 'binary' => 'Blob',
                 ($schema['format'] ?? null) === 'date-time' => 'Date',
                 in_array('date-time', array_column($schema['anyOf'] ?? [], 'format'), true) => 'Date | string',
                 default => 'string',
@@ -418,7 +421,7 @@ final class TypeScriptGenerator
     private function sendMethod(): string
     {
         return <<<'TS'
-              async #send<T>(method: string, path: string, request: { body?: unknown; query?: object } = {}, shape?: Shape): Promise<T> {
+              async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; form?: boolean } = {}, shape?: Shape): Promise<T> {
                 const url = new URL(this.#options.baseUrl.replace(/\/+$/, '') + path);
 
                 for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -430,9 +433,23 @@ final class TypeScriptGenerator
                 }
 
                 const headers: Record<string, string> = { Accept: 'application/json', ...this.#options.headers };
-                let body: string | null = null;
+                let body: string | FormData | null = null;
 
-                if (request.body !== undefined) {
+                if (request.form) {
+                  // Files go as a multipart form; fetch sets its Content-Type and boundary.
+                  const form = new FormData();
+
+                  for (const [key, value] of Object.entries(request.body as object)) {
+                    if (value === undefined || value === null) continue;
+
+                    for (const item of Array.isArray(value) ? value : [value]) {
+                      const name = Array.isArray(value) ? `${key}[]` : key;
+                      form.append(name, item instanceof Blob ? item : item instanceof Date ? item.toISOString() : String(item));
+                    }
+                  }
+
+                  body = form;
+                } else if (request.body !== undefined) {
                   headers['Content-Type'] = 'application/json';
                   body = JSON.stringify(request.body);
                 }
