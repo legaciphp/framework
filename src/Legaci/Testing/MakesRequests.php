@@ -8,10 +8,13 @@ use Legaci\Auth\TokenVerifier;
 use Legaci\Core\Application;
 use Legaci\Http\Kernel;
 use Legaci\Http\Request;
+use Legaci\Mail\ArrayTransport;
 use Legaci\OpenApi\Generator;
 use Legaci\Routing\Router;
 use LogicException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Email;
 
 /**
  * For PHPUnit tests: sends JSON requests through the app's HTTP kernel and
@@ -76,6 +79,24 @@ trait MakesRequests
         file_put_contents($path, $contents);
 
         return new UploadedFile($path, $name, $mimeType, test: true);
+    }
+
+    /**
+     * The emails sent so far in this test, with mail.dsn set to
+     * array://default. Emails queued with Mailer::queue() are sent once a
+     * worker runs them, such as queue:work --stop-when-empty.
+     *
+     * @return list<Email>
+     */
+    protected function sentEmails(): array
+    {
+        $transport = $this->app()->make(TransportInterface::class);
+
+        if (! $transport instanceof ArrayTransport) {
+            throw new LogicException('Set mail.dsn to array://default, such as MAIL_DSN in phpunit.xml, to read sent emails.');
+        }
+
+        return $transport->sent();
     }
 
     /**

@@ -570,6 +570,19 @@ A job runs once unless `#[Tries]` allows more, waiting its `backoff` seconds bef
 
 The `database` connection keeps jobs in a `jobs` table, which the starter's migration creates, so every server shares one queue with no other service to run. A job pushed inside a transaction appears only when the transaction commits. Each job is claimed by one worker. If its worker dies, the job runs again after `queue.retry_after` seconds (90 by default), so keep jobs shorter than that, and make them safe to run twice. Jobs are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. The `sync` connection runs each job at once, inside the request, which suits development. In tests, run what a request queued with `$this->command('queue:work', ['--stop-when-empty' => true])`.
 
+## Mail
+
+Type-hint `Legaci\Mail\Mailer` and send a Symfony `Email`:
+
+```php
+$mailer->send((new Email())->to($user->email)->subject('Welcome')->text("Hi {$user->name}."));
+$mailer->queue($receipt);   // sent by queue:work instead of in this request
+```
+
+`queue()` sends from a [queue](#queues) worker, so a slow or broken mail server never slows a request; while the server is down, the email gets three more tries over about six minutes. An email without a From address gets `mail.from`.
+
+`config/mail.php` sets `dsn`. `smtp://user:pass@smtp.example.com:587` sends over SMTP, and every transport [Symfony Mailer](https://symfony.com/doc/current/mailer.html) supports works too, such as `sendmail://default`, `failover(...)`, or a provider such as `ses+api://...` once its bridge package is installed. `log://default`, the default, writes each email to the log instead, for development. `array://default` keeps them in memory for tests, where `$this->sentEmails()` returns them. In a worker, the SMTP connection stays open across requests.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
