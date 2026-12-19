@@ -1,0 +1,49 @@
+# Upgrading
+
+What to change in your app for each release that needs it. [CHANGELOG.md](CHANGELOG.md) lists everything else.
+
+## From 0.2 to 0.3
+
+Require the new version in your app's `composer.json` and run `composer update`:
+
+```json
+"legaci/framework": "^0.3"
+```
+
+### Clients read `detail` from errors
+
+Errors are now [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems, sent as `application/problem+json`. A client that read `message` from an error body reads `detail` instead, and `title` when there's no detail:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Order not found."}
+```
+
+Validation errors keep their `errors` object beside these. Regenerate a TypeScript client with `php legaci sdk:typescript`; its `ApiError` already reads the new shape. If you render errors yourself in a `Handler` subclass, nothing changes for you.
+
+### Add the new config files and migrations
+
+0.3 adds CORS, logging, a cache, storage disks, queues, and mail. Without config files they use their defaults: CORS off, logs in `storage/logs/legaci.log`, an in-process cache, the `local` disk, a database queue, and mail written to the log. Copy these from the [0.3 starter](https://github.com/legaciphp/legaci/tree/v0.3.0) to see and change their settings:
+
+- `config/cors.php`, `config/logging.php`, `config/cache.php`, `config/storage.php`, `config/queue.php`, and `config/mail.php`
+- the new lines in `.env.example`
+
+The starter's `config/cache.php` uses the database store, which every worker and server shares, and the queue uses the database unless set to `sync`. Both need tables, so copy these migrations and run `php legaci migrate`:
+
+- `database/migrations/2026_12_19_000000_create_cache_entries.sql`
+- `database/migrations/2026_12_19_000001_create_jobs.sql`
+
+Rate limits keep their counts in the cache, so with the database store, `#[RateLimit]` needs the cache table too.
+
+`php legaci migrate:rollback` undoes only migrations with a `-- down` section. To roll back the starter's users and tokens migrations, add the `-- down` sections the 0.3 starter gave them.
+
+### Versioned routes move and get new names
+
+Only if you set `app.versions`: every controller route is then served once per version, under `/v1`, `/v2`, and so on, and its name starts with its version, as in `v2.notes.show`. `url('notes.show')` still finds the latest version. Without `app.versions`, routes keep their paths and names.
+
+### Subclasses of `Connection`
+
+`Connection::quote()` is now public. A subclass that overrides it as `protected` must make its override public.
+
+## From 0.3 to 0.4
+
+Nothing breaks. On MySQL or Postgres, copy the starter's `.mysql.sql` or `.pgsql.sql` migration files next to their `.sql` files before you run `php legaci migrate` on a new database; the shared files are written for SQLite.

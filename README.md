@@ -683,6 +683,18 @@ class IsolationTest extends TestCase
 
 Use endpoints with deterministic responses: a timestamp or random ID in the body makes the comparison fail.
 
+## Performance
+
+In FrankenPHP's worker mode, Legaci answers more requests per second than a Symfony 8.2 app tuned for speed, while doing more work per request: Symfony's actions decode, validate, and encode by hand, and Legaci's go through typed input classes, validation, and output classes.
+
+| Route | Legaci 0.4 (dev) | Symfony 8.2, tuned | Legaci 0.2.0 |
+| --- | --- | --- | --- |
+| `GET /`, a small JSON object | 4,860 req/s | 3,630 req/s | 5,060 req/s |
+| `GET /notes/7`, an output class | 3,950 req/s | 3,260 req/s | 4,400 req/s |
+| `POST /notes`, a validated input class | 3,510 req/s | 3,180 req/s | 3,560 req/s |
+
+Each app has the same three routes plus 60 more (Legaci's also has its health check and OpenAPI document), runs on one CPU with `APP_ENV=production` (or `prod`) and an authoritative class map, and Legaci's has run `php legaci optimize`. [wrk](https://github.com/wg/wrk) sends requests over 16 connections from a second CPU for 15 seconds, and each number is the mean of two runs. The machine was a 2-CPU cloud sandbox running PHP 8.5 in FrankenPHP 1.14, so compare the numbers with each other, not with your server. Between 0.2 and 0.4, the HTTP kernel gained CORS, request logs, and API version headers, which cost 1 to 5 µs per request.
+
 ## The `legaci` tool
 
 Command classes in `app/Console/Commands` are discovered automatically:

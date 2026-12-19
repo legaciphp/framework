@@ -1,0 +1,76 @@
+# Changelog
+
+Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
+
+## Unreleased
+
+### Added
+
+- MySQL, MariaDB, and Postgres are tested alongside SQLite: the query builder, pages, transactions, migrations, tokens, the database cache, and the queue all run on each. Set `LEGACI_TEST_MYSQL` and `LEGACI_TEST_PGSQL` to run those tests.
+- A migration can have a file per database, such as `create_notes.pgsql.sql` next to `create_notes.sql`, for SQL that differs between them. The starter's migrations have MySQL and Postgres files.
+- The README has benchmark results against a tuned Symfony app.
+
+### Fixed
+
+- `Connection::insert()` works on Postgres tables without a sequence, and inside a transaction no longer aborts it there.
+- Transactions no longer fail at commit on MySQL after a statement such as `create table` ended them early.
+- `Auth::user()` works on MySQL, which rejected its double-quoted table name.
+- SQLite pragmas in `config/database.php` no longer break other drivers.
+- Requests are about 3 µs faster: the HTTP kernel built the CORS service on every request, even with CORS off.
+- The starter's cache table stores expiry times in a `bigint`, so they last past 2038.
+
+## 0.3.1 - 2026-12-19
+
+### Fixed
+
+- `Application::VERSION` reports 0.3.1; 0.3.0 still reported 0.2.0.
+
+## 0.3.0 - 2026-12-19
+
+### Added
+
+- Pagination: return a `Page` and name its item type with `#[ListOf]`, and the OpenAPI document and TypeScript client get a typed page, such as `NotePage`.
+- Authorization: abilities checked with `#[Can('notes.delete')]` on an action or `Gate` in code.
+- HTTP test helpers in `MakesRequests`: `get()`, `post()`, `actingAs()`, named-route URLs, and assertions on status, JSON, and problems.
+- Contract checks: every test response is checked against the OpenAPI document, and routes declare their own error statuses with `errors: [404]`.
+- `make:module` and `make:controller` scaffold a first test.
+- Errors are RFC 9457 problems, sent as `application/problem+json`, and the `Problem` exception gives a failure its own type and extension members.
+- CORS, set in `config/cors.php`, with preflight answers and headers on every response, errors included.
+- Logging through a PSR-3 logger, with optional one-line request logs.
+- A cache with database and array stores.
+- Rate limits with `#[RateLimit]` and the `throttle` middleware, with `RateLimit-*` and `Retry-After` headers.
+- File uploads as typed input fields, and storage disks through Flysystem.
+- `migrate:rollback`, `-- down` sections in migrations, and module seeders with `db:seed`.
+- A small query builder on `Connection`.
+- Database-backed queues with retries, backoff, and failed jobs, run by `queue:work`.
+- Mail through Symfony Mailer, sent at once or queued.
+- API versioning: `app.versions`, routes served in each version, `#[Since]` and `#[Until]`, per-version OpenAPI documents and clients, and `Deprecation` and `Sunset` headers.
+
+### Changed
+
+- Error bodies are problems: `{"message": ...}` became `{"type", "title", "status", "detail"}`, and validation errors sit in `errors` beside them.
+- With `app.versions` set, controller routes move under `/v1`, `/v2`, and so on, and their names start with the version, as in `v2.notes.show`.
+- `Connection::quote()` is public.
+- The framework now requires `league/flysystem`, `psr/log`, `symfony/mailer`, and `symfony/mime`.
+
+## 0.2.0 - 2026-12-17
+
+### Added
+
+- Business domains: `domains/<Domain>/<Module>`, with dependencies between domains declared and checked by `modules:check`, like those between modules.
+
+### Changed
+
+- An action's OpenAPI summary is the first paragraph of its doc comment, not only its first line.
+
+## 0.1.0 - 2026-12-17
+
+The first release.
+
+- An API-only framework on Symfony's HttpFoundation, Routing, Console, and Dotenv, with attribute routes and no facades.
+- Typed input classes with validation, custom messages, `#[Trim]`, `#[Required]`, and `#[WrongType]`, and JSON output classes, with snake_case field mapping.
+- OpenAPI 3.1 documents and typed TypeScript clients generated from routes and those classes, with ISO dates revived as `Date` objects.
+- Modules with checked boundaries, events, and host routing.
+- A database layer with SQL migrations, and bearer token and JWT authentication.
+- FrankenPHP worker mode: routes compiled once, `legaci optimize`, resettable services, PHP settings restored after each request, a fresh-app-per-request mode, and a leak test helper.
+- The `legaci` command-line tool.
