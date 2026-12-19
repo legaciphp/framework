@@ -435,6 +435,20 @@ Because the document is built from your types, most responses match by construct
 
 `$this->withoutContractChecks()` turns the checks off for the rest of a test. `assertMatchesOpenApi()` checks one response explicitly, which also works then.
 
+## Rate limits
+
+Limit how often each caller may use a route:
+
+```php
+#[Post('/auth/login')]
+#[RateLimit(10, per: 'minute')]
+public function login(LoginInput $input): Session
+```
+
+A caller is the signed-in user, or else the client's IP address, so put a route behind `auth` to count users. `per` takes `second`, `minute`, `hour`, `day`, or a number of seconds, and routes that name the same `bucket` share one count. In a module's or domain's middleware, `throttle:600,60` allows 600 requests per 60 seconds per caller.
+
+Counts live in the cache, so with the database store every worker and server shares them. Windows line up with the clock. Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`, the seconds until the window ends. A caller past the limit gets a 429 problem with `Retry-After`, and the OpenAPI document lists the 429. Behind a load balancer, tell Symfony which proxies to trust with `Request::setTrustedProxies()`, or every caller counts as the balancer's address.
+
 ## Cache
 
 Type-hint `Legaci\Cache\Cache` to keep values between requests:

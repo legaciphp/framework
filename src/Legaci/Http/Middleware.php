@@ -19,7 +19,7 @@ class Middleware
     protected array $groups = ['api' => []];
 
     /** @var array<string, string> */
-    protected array $aliases = ['auth' => Authenticate::class, 'can' => Authorize::class];
+    protected array $aliases = ['auth' => Authenticate::class, 'can' => Authorize::class, 'throttle' => Throttle::class];
 
     public function append(string|array $middleware): static
     {

@@ -10,6 +10,7 @@ use Legaci\Auth\Authorize;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
+use Legaci\Http\Throttle;
 use Legaci\Modules\Modules;
 use Legaci\Pagination\Page;
 use Legaci\Pagination\PageMeta;
@@ -201,6 +202,12 @@ final class Generator
             $responses['403'] = $this->errorResponse(count($abilities) === 1
                 ? 'The user lacks the '.reset($abilities).' ability.'
                 : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'Problem');
+        }
+
+        foreach ($middleware as $item) {
+            if (str_starts_with($item, Throttle::class.':')) {
+                $responses['429'] = $this->errorResponse('Too many requests; wait the seconds in the Retry-After header.', 'Problem');
+            }
         }
 
         foreach ($route->getErrors() as $status) {

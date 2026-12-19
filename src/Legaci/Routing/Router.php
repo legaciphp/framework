@@ -13,6 +13,7 @@ use Legaci\Http\Exceptions\NoMatchingRouteException;
 use Legaci\Http\Input;
 use Legaci\Http\Json;
 use Legaci\Http\Middleware;
+use Legaci\Http\RateLimit;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Attributes\Route as RouteAttribute;
@@ -229,8 +230,11 @@ class Router
         $definitions = [];
 
         foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            // #[Can] abilities run after the route's own middleware, such as auth.
-            $abilities = array_map(fn (ReflectionAttribute $can) => Authorize::class.':'.$can->newInstance()->ability, $method->getAttributes(Can::class));
+            // Rate limits and then #[Can] abilities run after the route's own middleware, such as auth.
+            $guards = [
+                ...array_map(fn (ReflectionAttribute $limit) => $limit->newInstance()->middleware(), $method->getAttributes(RateLimit::class)),
+                ...array_map(fn (ReflectionAttribute $can) => Authorize::class.':'.$can->newInstance()->ability, $method->getAttributes(Can::class)),
+            ];
 
             foreach ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
                 $route = $attribute->newInstance();
@@ -239,7 +243,7 @@ class Router
                     'methods' => $route->methods,
                     'uri' => $route->uri,
                     'name' => $route->name,
-                    'middleware' => [...(array) $route->middleware, ...$abilities],
+                    'middleware' => [...(array) $route->middleware, ...$guards],
                     'where' => $route->where,
                     'status' => $route->status,
                     'errors' => $route->errors,
