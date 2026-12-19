@@ -435,6 +435,18 @@ Because the document is built from your types, most responses match by construct
 
 `$this->withoutContractChecks()` turns the checks off for the rest of a test. `assertMatchesOpenApi()` checks one response explicitly, which also works then.
 
+## Cache
+
+Type-hint `Legaci\Cache\Cache` to keep values between requests:
+
+```php
+$rates = $cache->remember('exchange-rates', 3600, fn () => $this->bank->rates());
+```
+
+`get()`, `put($key, $value, $seconds)`, `has()`, `forget()`, and `remember()` work with any serializable value; null reads as missing. `increment($key, $seconds)` counts hits in a window that starts with the first hit, atomically across workers, which is what rate limits use.
+
+`config/cache.php` picks the store. `database` keeps values in a `cache_entries` table, which the starter's migration creates, so every worker and server shares them. `array` keeps them in the PHP process: a worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. Values are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. A class implementing `Legaci\Cache\Store` can replace either.
+
 ## Logging
 
 Type-hint `Psr\Log\LoggerInterface` to log. Legaci's logger appends one entry per line, fills `{placeholders}` from the context, and logs an exception under `exception` with its class, message, location, and trace:
