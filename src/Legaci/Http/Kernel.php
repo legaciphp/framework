@@ -30,18 +30,35 @@ class Kernel
 
         try {
             $this->app->bootstrap();
+            $cors = $this->app->make(Cors::class);
 
-            return (new Pipeline($this->app))
-                ->send($request)
-                ->through($this->middleware->getGlobal())
-                ->then(fn (Request $request) => $this->router->dispatch($request));
+            if ($cors->isPreflight($request)) {
+                return $cors->preflight($request);
+            }
+
+            try {
+                $response = (new Pipeline($this->app))
+                    ->send($request)
+                    ->through($this->middleware->getGlobal())
+                    ->then(fn (Request $request) => $this->router->dispatch($request));
+            } catch (Throwable $e) {
+                $response = $this->renderException($request, $e);
+            }
+
+            // Errors too, so a browser on another origin can read a 401 or 422.
+            return $cors->decorate($request, $response);
         } catch (Throwable $e) {
-            $handler = $this->app->make(Handler::class);
-            $handler->report($e);
-
-            return $handler->render($request, $e);
+            return $this->renderException($request, $e);
         } finally {
             $this->app->flushRequestState();
         }
+    }
+
+    protected function renderException(Request $request, Throwable $e): Response
+    {
+        $handler = $this->app->make(Handler::class);
+        $handler->report($e);
+
+        return $handler->render($request, $e);
     }
 }

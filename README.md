@@ -196,6 +196,16 @@ For a whole frontend built on it, start from the [Nuxt starter kit](https://gith
 
 Middleware implements `handle(Request $request, Closure $next, string ...$parameters)`; `'role:admin,editor'` passes `admin` and `editor`.
 
+### CORS
+
+To let browsers on other origins call the API, list the origins in `config/cors.php`, or in `CORS_ORIGINS` in the starter's `.env`:
+
+```php
+'origins' => ['https://app.example.com', 'https://*.example.com'],
+```
+
+The kernel then answers preflight `OPTIONS` requests itself and adds the CORS headers to every response, errors included, so a browser can read a 401 or a 422 as well as a 200. `*` in an origin matches subdomains, and `'*'` alone allows any origin. The file also sets the allowed methods and request headers, the response headers browsers may read (`exposed_headers`), `credentials` for cookies, and `max_age` for caching preflights. With credentials on, the request's origin is echoed in place of `*`, as browsers require. With no origins, CORS is off, and a frontend behind a proxy, as in the Nuxt kit, doesn't need it.
+
 ## Services
 
 The container builds any class and its dependencies without registration. Bind interfaces and shared services in a service provider's `register()` method with `bind()` (a new instance each time), `singleton()` (one for the app's lifetime), or `scoped()` (one per request), and list providers in `bootstrap/providers.php`. There are no facades: inject what a class needs.
