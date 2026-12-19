@@ -8,6 +8,7 @@ use Legaci\Auth\TokenVerifier;
 use Legaci\Core\Application;
 use Legaci\Http\Kernel;
 use Legaci\Http\Request;
+use Legaci\OpenApi\Generator;
 use LogicException;
 
 /**
@@ -127,6 +128,10 @@ trait MakesRequests
         );
         $request->headers->add(['Accept' => 'application/json', ...$this->defaultHeaders, ...$headers]);
 
-        return new TestResponse($this->app()->make(Kernel::class)->handle($request), $request);
+        return new TestResponse(
+            $this->app()->make(Kernel::class)->handle($request),
+            $request,
+            fn () => $this->app()->make(Generator::class)->generate(),
+        );
     }
 }

@@ -2,7 +2,9 @@
 
 namespace Legaci\Testing;
 
+use Closure;
 use Legaci\Http\Request;
+use LogicException;
 use PHPUnit\Framework\Assert;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -13,8 +15,32 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class TestResponse
 {
-    public function __construct(public readonly Response $response, public readonly Request $request)
+    /**
+     * @param  (Closure(): array)|null  $openApi  Builds the app's OpenAPI document, for assertMatchesOpenApi()
+     */
+    public function __construct(public readonly Response $response, public readonly Request $request, private ?Closure $openApi = null)
     {
+    }
+
+    /**
+     * The response keeps the API's contract: its status is one the matched
+     * operation documents, and its body fits that status's schema, with no
+     * fields the schema leaves out. The TypeScript client and anyone reading
+     * the docs rely on exactly that.
+     */
+    public function assertMatchesOpenApi(): self
+    {
+        if ($this->openApi === null) {
+            throw new LogicException('assertMatchesOpenApi() needs the app; send the request with MakesRequests.');
+        }
+
+        // Round-trip through JSON, as a client reads the document.
+        $document = json_decode(json_encode(($this->openApi)()), true);
+        $errors = (new Contract($document))->check($this->request, $this->response);
+
+        Assert::assertSame([], $errors, "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
+
+        return $this;
     }
 
     public function status(): int

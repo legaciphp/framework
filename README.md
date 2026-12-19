@@ -393,6 +393,23 @@ class UserTest extends TestCase
 
 Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnauthorized()`, `assertForbidden()`, `assertNotFound()`, `assertStatus()`, `assertInvalid()`, `assertJson($subset)`, `assertJsonPath()`, `assertJsonCount()`, and `assertHeader()`, and `json('data.0.name')` reads the body. A failed assertion prints the request and the response body, so a surprise 422 or 500 shows why. Every request goes to the same app, which forgets each request's state afterwards, as a worker does.
 
+### Contract checks
+
+`assertMatchesOpenApi()` checks a response against the app's own OpenAPI document, which the TypeScript client is generated from. The status must be one the matched operation documents, and the body must fit that status's schema: types, required fields, enums, date formats, and nested objects and lists. Objects may hold only the fields their schema lists, so a column you meant to keep private fails the test instead of reaching clients:
+
+```php
+$this->actingAs(1)->get('/ships')->assertOk()->assertMatchesOpenApi();
+```
+
+```text
+The response breaks the OpenAPI contract:
+- body.data.0: missing the required field "active".
+- body.data.0.id: expected integer, got string.
+- body.data.0: "password_hash" isn't in the schema.
+```
+
+Because the document is built from your types, most responses match by construction. The check catches what slips past the types: raw database rows returned where `#[ListOf]` promises a class, statuses such as `abort(404)` that the document doesn't list, and actions that return a `Response` or untyped data.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
