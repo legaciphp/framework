@@ -5,8 +5,10 @@ namespace Legaci\Core;
 use Closure;
 use InvalidArgumentException;
 use Legaci\Http\Middleware;
+use Legaci\Http\Request;
 use Legaci\Modules\Modules;
 use Legaci\OpenApi\Generator;
+use Legaci\Routing\ApiVersions;
 use Legaci\Routing\Router;
 
 class ApplicationBuilder
@@ -34,14 +36,21 @@ class ApplicationBuilder
             }
 
             if ($openapi !== null) {
-                $router->get($openapi, fn (Generator $generator) => $generator->generate())->name('openapi');
+                // ?version=v1 serves an older API version's document; the latest by default.
+                $router->get($openapi, function (Generator $generator, ApiVersions $versions, Request $request) {
+                    $version = $request->query->get('version');
+
+                    return $version === null || in_array($version, $versions->all(), true)
+                        ? $generator->generate($version)
+                        : abort(404, "There is no API version [$version].");
+                })->name('openapi');
             }
 
             if (is_file($cache = $this->app->routeCachePath())) {
                 $router->loadCache(require $cache);
             }
 
-            $router->group(['middleware' => 'api', 'prefix' => $prefix], function (Router $router) use ($controllers, $routes) {
+            $router->group(['middleware' => 'api', 'prefix' => $prefix, 'versioned' => true], function (Router $router) use ($controllers, $routes) {
                 if ($controllers !== null) {
                     $router->discover($controllers, $this->namespaceFor($controllers));
                 }

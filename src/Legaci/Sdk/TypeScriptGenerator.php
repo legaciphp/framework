@@ -24,10 +24,13 @@ final class TypeScriptGenerator
     {
     }
 
-    public function generate(): string
+    /**
+     * The client for one API version, the latest by default.
+     */
+    public function generate(?string $version = null): string
     {
         // Decode as arrays: an empty schema {} becomes [], which reads as unknown.
-        $document = json_decode(json_encode($this->openapi->generate()), true);
+        $document = json_decode(json_encode($this->openapi->generate($version)), true);
 
         $shapes = $this->dateShapes($document['components']['schemas'] ?? []);
         $types = [];
@@ -120,6 +123,7 @@ final class TypeScriptGenerator
             isset($operation['summary']) ? str_replace('*/', '*\/', $operation['summary']) : null,
             "$httpMethod $path",
             isset($operation['responses']['422']) ? '@throws {ValidationError} When the input is invalid.' : null,
+            ! empty($operation['deprecated']) ? '@deprecated This API version is deprecated; move to a newer one.' : null,
         ]);
 
         $shape = $this->responseShape($operation['responses']);

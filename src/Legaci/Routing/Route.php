@@ -26,6 +26,8 @@ class Route
     /** @var list<int> */
     protected array $errors = [];
 
+    protected ?string $version = null;
+
     /**
      * @param  list<string>  $methods
      */
@@ -151,9 +153,28 @@ class Route
         return is_array($action) ? new ReflectionMethod($action[0], $action[1]) : new ReflectionFunction($action);
     }
 
+    /**
+     * The API version this copy of a versioned route serves, such as "v2".
+     */
+    public function version(?string $version): static
+    {
+        $this->version = $version;
+
+        return $this;
+    }
+
+    public function getVersion(): ?string
+    {
+        return $this->version;
+    }
+
+    /**
+     * The route's name; a versioned route's starts with its version, as in
+     * "v2.notes.index".
+     */
     public function getName(): ?string
     {
-        return $this->name === '' ? null : $this->name;
+        return $this->name === '' ? null : ($this->version === null ? '' : "$this->version.").$this->name;
     }
 
     public function getMiddleware(): array

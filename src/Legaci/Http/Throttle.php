@@ -6,6 +6,7 @@ use Closure;
 use Legaci\Auth\Auth;
 use Legaci\Cache\Cache;
 use Legaci\Http\Exceptions\HttpException;
+use Legaci\Routing\Route;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -21,6 +22,24 @@ class Throttle
     {
     }
 
+    /**
+     * A route's own bucket: its name, or else its methods and URI, without
+     * its API version, so every version of a route shares one count.
+     */
+    private function bucket(?Route $route): string
+    {
+        $version = $route?->getVersion();
+        $name = $route?->getName();
+
+        if ($name !== null) {
+            return $version === null ? $name : substr($name, strlen($version) + 1);
+        }
+
+        $uri = $version === null ? (string) $route?->uri : preg_replace('#/'.preg_quote($version, '#').'(?=/|$)#', '', $route->uri, 1);
+
+        return implode('|', $route?->methods ?? []).' '.$uri;
+    }
+
     public function handle(Request $request, Closure $next, string $max, string $seconds, ?string $bucket = null): Response
     {
         [$max, $seconds] = [(int) $max, (int) $seconds];
@@ -30,7 +49,7 @@ class Throttle
         $window = intdiv($now, $seconds);
         $reset = ($window + 1) * $seconds - $now;
         $route = $request->route();
-        $bucket ??= $route?->getName() ?? implode('|', $route?->methods ?? []).' '.$route?->uri;
+        $bucket ??= $this->bucket($route);
         $caller = $this->auth->check() ? 'user:'.$this->auth->id() : 'ip:'.$request->getClientIp();
 
         $hits = $this->cache->increment("legaci:rate:$bucket:$caller:$window", $seconds);

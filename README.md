@@ -184,6 +184,33 @@ Date-time fields in responses arrive as `Date` objects, including inside nested 
 
 For a whole frontend built on it, start from the [Nuxt starter kit](https://github.com/legaciphp/nuxt), which keeps the token in an httpOnly cookie on its server.
 
+## API versions
+
+Change an API without breaking the clients already using it. List the versions, oldest first, in `config/app.php`:
+
+```php
+'versions' => [
+    'v1' => ['deprecated' => '2026-12-01', 'sunset' => '2027-06-30'],
+    'v2' => [],
+],
+```
+
+Every controller route is then served in every version, under its prefix, as in `/v1/notes` and `/v2/notes`. In an app with a `prefix`, the version comes after it, as in `/api/v2/billing/invoices`. Only the actions that change need a new version:
+
+```php
+#[Get('/notes/{id}', name: 'notes.show'), Until('v1')]
+public function showV1(int $id): NoteV1 { /* ... */ }
+
+#[Get('/notes/{id}', name: 'notes.show'), Since('v2')]
+public function show(int $id): Note { /* ... */ }
+```
+
+`#[Since]` and `#[Until]` go on an action or a whole controller, and name the first and last version a route is in. For a small difference, type-hint `Legaci\Routing\ApiVersion` and check `$version->atLeast('v2')` instead. A versioned route's name starts with its version, as in `v1.notes.show`, and `url('notes.show')` means the latest version's. Routes defined in code, such as the health check, aren't versioned, and every version of a route shares its rate limit.
+
+Each version has its own OpenAPI document and TypeScript client, with the same method names, so moving a client to v2 shows every change as a type error. `/openapi.json` serves the latest, and `/openapi.json?version=v1` an older one; `php legaci openapi:export --api-version=v1` and `sdk:typescript --api-version=v1` export them. Contract checks in tests use the document of the version a request called.
+
+A version with a `deprecated` date answers with a `Deprecation` header (RFC 9745), and one with a `sunset` date with a `Sunset` header (RFC 8594), on every response, errors included. Its operations are marked deprecated in its document, and its client's methods are marked `@deprecated`, so editors strike them through.
+
 ## Middleware
 
 ```php

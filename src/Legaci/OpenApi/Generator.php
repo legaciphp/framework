@@ -4,6 +4,7 @@ namespace Legaci\OpenApi;
 
 use BackedEnum;
 use DateTimeInterface;
+use InvalidArgumentException;
 use JsonSerializable;
 use Legaci\Auth\Authenticate;
 use Legaci\Auth\Authorize;
@@ -11,10 +12,10 @@ use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Http\Throttle;
-use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Legaci\Modules\Modules;
 use Legaci\Pagination\Page;
 use Legaci\Pagination\PageMeta;
+use Legaci\Routing\ApiVersions;
 use Legaci\Routing\Route;
 use Legaci\Routing\Router;
 use Legaci\Validation\Rules\Email;
@@ -35,6 +36,7 @@ use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
 use stdClass;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Response;
 use UnitEnum;
 
@@ -91,8 +93,21 @@ final class Generator
     {
     }
 
-    public function generate(): array
+    /**
+     * The document for one API version, the latest by default: its routes
+     * and the routes that aren't versioned. A deprecated version's
+     * operations are marked deprecated.
+     */
+    public function generate(?string $version = null): array
     {
+        $versions = new ApiVersions($this->config);
+        $version ??= $versions->latest();
+
+        if ($version !== null && $versions->between($version, $version) === []) {
+            throw new InvalidArgumentException("There is no API version [$version].");
+        }
+
+        $deprecated = $version !== null && $versions->lifecycle($version)['deprecated'] !== null;
         $this->schemas = [];
         $this->usesBearerAuth = false;
         // Reserve the error schema names so an app class can't take them.
@@ -105,10 +120,19 @@ final class Generator
         $operationIds = [];
 
         foreach ($this->router->getRoutes() as $route) {
+            if ($route->getVersion() !== null && $route->getVersion() !== $version) {
+                continue;
+            }
+
             $path = preg_replace('/\{(\w+)\?\}/', '{$1}', $route->uri);
 
             foreach ($route->methods as $method) {
                 $operation = $this->operation($route, $method);
+
+                if ($deprecated && $route->getVersion() !== null) {
+                    $operation['deprecated'] = true;
+                }
+
                 $id = $operation['operationId'];
 
                 for ($n = 2; isset($operationIds[$id]); $n++) {
@@ -125,7 +149,7 @@ final class Generator
             'openapi' => '3.1.0',
             'info' => [
                 'title' => (string) $this->config->get('app.name', 'Legaci'),
-                'version' => (string) $this->config->get('app.version', '1.0.0'),
+                'version' => $version ?? (string) $this->config->get('app.version', '1.0.0'),
             ],
         ];
 
@@ -151,7 +175,9 @@ final class Generator
     private function operation(Route $route, string $method): array
     {
         $function = $route->reflectAction();
-        $operation = ['operationId' => $route->getName() ?? $this->operationId($route, $method, $function)];
+        // Without its version, so each version's client has the same method names.
+        $name = $route->getVersion() === null ? $route->getName() : substr((string) $route->getName(), strlen($route->getVersion()) + 1);
+        $operation = ['operationId' => $name ?: $this->operationId($route, $method, $function)];
 
         if (($summary = $this->summary($function)) !== null) {
             $operation['summary'] = $summary;

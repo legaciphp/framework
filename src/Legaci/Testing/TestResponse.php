@@ -35,7 +35,9 @@ final class TestResponse
         }
 
         // Round-trip through JSON, as a client reads the document.
-        $document = json_decode(json_encode(($this->openApi)()), true);
+        // A versioned route is checked against its own version's document.
+        $version = $this->request->attributes->get('_legaci_route')?->getVersion();
+        $document = json_decode(json_encode(($this->openApi)($version)), true);
         $errors = (new Contract($document))->check($this->request, $this->response);
 
         Assert::assertSame(0, count($errors), "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
@@ -162,6 +164,13 @@ final class TestResponse
         if ($value !== null) {
             Assert::assertSame($value, $this->response->headers->get($name), "Unexpected value for the header [$name].".$this->context());
         }
+
+        return $this;
+    }
+
+    public function assertHeaderMissing(string $name): self
+    {
+        Assert::assertFalse($this->response->headers->has($name), "Unexpected header [$name]: {$this->response->headers->get($name)}.".$this->context());
 
         return $this;
     }

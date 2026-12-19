@@ -17,7 +17,10 @@ use Legaci\Http\RateLimit;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Attributes\Route as RouteAttribute;
+use Legaci\Routing\Attributes\Since;
+use Legaci\Routing\Attributes\Until;
 use Legaci\Validation\Validator;
+use LogicException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionAttribute;
@@ -63,7 +66,7 @@ class Router
     /** @var array<string, list<array>> Controller route definitions by namespace, scanned or cached. */
     protected array $discovered = [];
 
-    /** @var list<array{prefix: string, middleware: list<string>, as: string, host: ?string}> */
+    /** @var list<array{prefix: string, middleware: list<string>, as: string, host: ?string, base?: string}> */
     protected array $groupStack = [];
 
     public function __construct(protected Container $container, protected Middleware $middleware)
@@ -110,14 +113,26 @@ class Router
         return $this->addRoute(array_map('strtoupper', $methods), $uri, $action);
     }
 
-    public function addRoute(array $methods, string $uri, mixed $action): Route
+    /**
+     * Add a route. With a $version, its URI gets the version after the
+     * prefix of the group marked "versioned", or first without one, as in
+     * /api/v2/billing/invoices, and its name gets "v2." first.
+     */
+    public function addRoute(array $methods, string $uri, mixed $action, ?string $version = null): Route
     {
         $group = end($this->groupStack) ?: ['prefix' => '', 'middleware' => [], 'as' => '', 'host' => null];
+        $uri = $this->joinUri($group['prefix'], $uri);
 
-        $route = (new Route($methods, $this->joinUri($group['prefix'], $uri), $action))
+        if ($version !== null) {
+            $base = $group['base'] ?? '/';
+            $uri = $this->joinUri($this->joinUri($base, $version), substr($uri, strlen(rtrim($base, '/'))));
+        }
+
+        $route = (new Route($methods, $uri, $action))
             ->middleware($group['middleware'])
             ->name($group['as'])
-            ->host($group['host']);
+            ->host($group['host'])
+            ->version($version);
 
         $this->compiled = null;
 
@@ -126,7 +141,8 @@ class Router
 
     /**
      * Share a prefix, middleware, name prefix ("as"), and host across routes
-     * defined in a closure or a route file.
+     * defined in a closure or a route file. "versioned" => true puts the
+     * API version of versioned routes inside right after this prefix.
      */
     public function group(array $attributes, Closure|string $routes): void
     {
@@ -138,6 +154,11 @@ class Router
             'as' => $parent['as'].($attributes['as'] ?? ''),
             'host' => $attributes['host'] ?? $parent['host'],
         ];
+
+        // Versioned routes inside take their version after this group's prefix.
+        $this->groupStack[array_key_last($this->groupStack)]['base'] = ! empty($attributes['versioned'])
+            ? end($this->groupStack)['prefix']
+            : $parent['base'] ?? null;
 
         try {
             $routes instanceof Closure ? $routes($this) : (static fn (Router $router) => require $routes)($this);
@@ -229,7 +250,13 @@ class Router
     {
         $definitions = [];
 
-        foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+        $reflection = new ReflectionClass($class);
+        $version = fn (ReflectionMethod $method, string $attribute) => ($method->getAttributes($attribute)[0] ?? $reflection->getAttributes($attribute)[0] ?? null)?->newInstance()->version;
+
+        foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            $since = $version($method, Since::class);
+            $until = $version($method, Until::class);
+
             // Rate limits and then #[Can] abilities run after the route's own middleware, such as auth.
             $guards = [
                 ...array_map(fn (ReflectionAttribute $limit) => $limit->newInstance()->middleware(), $method->getAttributes(RateLimit::class)),
@@ -247,6 +274,8 @@ class Router
                     'where' => $route->where,
                     'status' => $route->status,
                     'errors' => $route->errors,
+                    'since' => $since,
+                    'until' => $until,
                 ];
             }
         }
@@ -254,22 +283,41 @@ class Router
         return $definitions;
     }
 
+    /**
+     * Register a controller route: once, or with app.versions set, once in
+     * each version from its #[Since] to its #[Until].
+     */
     protected function addDefinition(array $definition): void
     {
-        $route = $this->addRoute($definition['methods'], $definition['uri'], $definition['action'])
-            ->middleware($definition['middleware'])
-            ->where($definition['where']);
+        $versions = $this->versions();
+        $since = $definition['since'] ?? null;
+        $until = $definition['until'] ?? null;
 
-        if ($definition['name'] !== null) {
-            $route->name($definition['name']);
+        if ($versions->all() === [] && ($since ?? $until) !== null) {
+            throw new LogicException("Route [{$definition['uri']}] has #[Since] or #[Until], but app.versions lists no API versions.");
         }
 
-        if ($definition['status'] !== null) {
-            $route->status($definition['status']);
-        }
+        foreach ($versions->all() === [] ? [null] : $versions->between($since, $until) as $version) {
+            $route = $this->addRoute($definition['methods'], $definition['uri'], $definition['action'], $version)
+                ->middleware($definition['middleware'])
+                ->where($definition['where']);
 
-        // Route caches from before errors existed don't have the key.
-        $route->errors($definition['errors'] ?? []);
+            if ($definition['name'] !== null) {
+                $route->name($definition['name']);
+            }
+
+            if ($definition['status'] !== null) {
+                $route->status($definition['status']);
+            }
+
+            // Route caches from before errors existed don't have the key.
+            $route->errors($definition['errors'] ?? []);
+        }
+    }
+
+    protected function versions(): ApiVersions
+    {
+        return $this->container->make(ApiVersions::class);
     }
 
     public function __call(string $method, array $parameters): RouteRegistrar
@@ -349,7 +397,8 @@ class Router
     }
 
     /**
-     * Generate the URL of a named route.
+     * Generate the URL of a named route. With API versions, a name without
+     * one, such as "notes.index", is the latest version's.
      */
     public function url(string $name, array $parameters = [], bool $absolute = true): string
     {
@@ -357,11 +406,18 @@ class Router
             ? (new RequestContext())->fromRequest($this->container->make(Request::class))
             : new RequestContext();
 
+        $generator = new CompiledUrlGenerator($this->compiled()['generator'], $context);
+        $type = $absolute ? UrlGenerator::ABSOLUTE_URL : UrlGenerator::ABSOLUTE_PATH;
+
         try {
-            return (new CompiledUrlGenerator($this->compiled()['generator'], $context))
-                ->generate($name, $parameters, $absolute ? UrlGenerator::ABSOLUTE_URL : UrlGenerator::ABSOLUTE_PATH);
+            return $generator->generate($name, $parameters, $type);
         } catch (RouteNotFoundException) {
-            throw new InvalidArgumentException("Route [$name] not defined.");
+            // "notes.index" means the latest version's, "v2.notes.index".
+            try {
+                return ($latest = $this->versions()->latest()) === null ? throw new RouteNotFoundException() : $generator->generate("$latest.$name", $parameters, $type);
+            } catch (RouteNotFoundException) {
+                throw new InvalidArgumentException("Route [$name] not defined.");
+            }
         }
     }
 

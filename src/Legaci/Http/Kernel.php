@@ -7,6 +7,7 @@ use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Router;
+use Legaci\Routing\ApiVersions;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -50,6 +51,7 @@ class Kernel
 
             // Errors too, so a browser on another origin can read a 401 or 422.
             $cors->decorate($request, $response);
+            $this->announceDeprecation($request, $response);
 
             if ($this->app->make('config')->get('logging.requests', false)) {
                 $this->logRequest($request, $response, $started);
@@ -79,6 +81,27 @@ class Kernel
             'route' => $route?->getName() ?? $route?->uri,
             'user' => $this->app->make(Auth::class)->id(),
         ]);
+    }
+
+    /**
+     * Tell clients of a deprecated API version so, with the Deprecation
+     * (RFC 9745) and Sunset (RFC 8594) headers.
+     */
+    protected function announceDeprecation(Request $request, Response $response): void
+    {
+        if (($version = $request->route()?->getVersion()) === null) {
+            return;
+        }
+
+        ['deprecated' => $deprecated, 'sunset' => $sunset] = $this->app->make(ApiVersions::class)->lifecycle($version);
+
+        if ($deprecated !== null) {
+            $response->headers->set('Deprecation', "@$deprecated");
+        }
+
+        if ($sunset !== null) {
+            $response->headers->set('Sunset', gmdate('D, d M Y H:i:s', $sunset).' GMT');
+        }
     }
 
     protected function renderException(Request $request, Throwable $e): Response

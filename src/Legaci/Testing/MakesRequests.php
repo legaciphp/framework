@@ -210,16 +210,18 @@ trait MakesRequests
     }
 
     /**
-     * The app's OpenAPI document, built again only when routes are added.
+     * The app's OpenAPI document for an API version, the latest by default,
+     * built again only when routes are added.
      */
-    private function openApiDocument(): array
+    private function openApiDocument(?string $version = null): array
     {
         $routes = count($this->app()->make(Router::class)->getRoutes());
+        $key = $version ?? '';
 
-        if ($this->openApi === null || $this->openApi[0] !== $routes) {
-            $this->openApi = [$routes, $this->app()->make(Generator::class)->generate()];
+        if (($this->openApi[$key][0] ?? null) !== $routes) {
+            $this->openApi[$key] = [$routes, $this->app()->make(Generator::class)->generate($version)];
         }
 
-        return $this->openApi[1];
+        return $this->openApi[$key][1];
     }
 }
