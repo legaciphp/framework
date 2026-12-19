@@ -6,6 +6,8 @@ use Legaci\Console\Commands\MakeControllerCommand;
 use Legaci\Console\Commands\MakeMigrationCommand;
 use Legaci\Console\Commands\MakeModuleCommand;
 use Legaci\Console\Commands\MigrateCommand;
+use Legaci\Console\Commands\DbSeedCommand;
+use Legaci\Console\Commands\MigrateRollbackCommand;
 use Legaci\Console\Commands\ModulesCheckCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\OptimizeClearCommand;
@@ -51,6 +53,8 @@ class Kernel
         OptimizeClearCommand::class,
         SdkTypeScriptCommand::class,
         MigrateCommand::class,
+        MigrateRollbackCommand::class,
+        DbSeedCommand::class,
         MakeMigrationCommand::class,
         TokenCreateCommand::class,
         MakeModuleCommand::class,

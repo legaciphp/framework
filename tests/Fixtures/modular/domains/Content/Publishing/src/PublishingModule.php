@@ -19,6 +19,8 @@ final class PublishingModule extends Module
 
     protected array $abilities = ['posts.publish' => CanPublish::class];
 
+    protected array $seeders = [Seeders\PublishingSeeder::class];
+
     public function register(): void
     {
         $this->app->singleton(RenameLog::class);

@@ -30,7 +30,7 @@ class MakeMigrationCommand extends Command
             mkdir($directory, 0755, true);
         }
 
-        file_put_contents($path, "-- $name\n\n");
+        file_put_contents($path, "-- $name\n\n\n-- down\n\n");
         $this->info("Migration [$path] created successfully.");
 
         return self::SUCCESS;

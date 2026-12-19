@@ -47,6 +47,9 @@ abstract class Module extends ServiceProvider
     /** @var array<string, class-string|array{class-string, string}> Abilities to their checks; see Legaci\Auth\Gate. */
     protected array $abilities = [];
 
+    /** @var list<class-string> Classes whose run() fills tables with data for development, for `legaci db:seed`. */
+    protected array $seeders = [];
+
     private ?string $root = null;
 
     /**
@@ -109,5 +112,13 @@ abstract class Module extends ServiceProvider
     public function abilities(): array
     {
         return $this->abilities;
+    }
+
+    /**
+     * @return list<class-string>
+     */
+    public function seeders(): array
+    {
+        return $this->seeders;
     }
 }

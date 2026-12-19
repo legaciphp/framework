@@ -128,4 +128,46 @@ class DatabaseTest extends TestCase
         $this->assertSame([], (new Migrator($db, $folders))->run());
         $this->assertSame(1, $db->scalar('select count(*) from tags'));
     }
+
+    public function test_rollback_undoes_the_last_run_newest_first_and_refuses_files_without_a_down_section(): void
+    {
+        $dir = sys_get_temp_dir().'/legaci-rollback-'.bin2hex(random_bytes(4));
+        mkdir($dir);
+        touch("$dir/database.sqlite");
+        $db = new Connection(['driver' => 'sqlite', 'database' => "$dir/database.sqlite"]);
+        // A table from before batches, which run() upgrades.
+        $db->pdo()->exec("create table migrations (name varchar(255) primary key, ran_at varchar(32) not null); insert into migrations values ('2026_12_01_000000_old', '2026-12-01')");
+        $migrator = new Migrator($db, [$dir]);
+
+        // Dropping tags before deleting its rows would fail: one run undoes newest first.
+        file_put_contents("$dir/2026_12_17_000001_create_tags.sql", "create table tags (name text not null);\n-- down\ndrop table tags;");
+        file_put_contents("$dir/2026_12_17_000002_add_tag.sql", "insert into tags (name) values ('first');\n\n-- DOWN\ndelete from tags where name = 'first'; insert into log values ('undone');");
+        $db->pdo()->exec('create table log (entry text)');
+        $migrator->run();
+        file_put_contents("$dir/2026_12_17_000003_add_color.sql", "alter table tags add column color text;\n-- down\nalter table tags drop column color;");
+        $migrator->run();
+
+        $this->assertSame(['2026_12_17_000003_add_color'], $migrator->rollback());
+        $this->assertSame(['name'], array_keys($db->selectOne("select * from tags")));
+        $this->assertSame(['2026_12_17_000002_add_tag', '2026_12_17_000001_create_tags'], $migrator->rollback());
+        $this->assertSame(['undone'], array_column($db->select('select entry from log'), 'entry'));
+        $this->assertNull($db->scalar("select name from sqlite_master where name = 'tags'"));
+        $this->assertSame(['2026_12_01_000000_old'], array_column($db->select('select name from migrations'), 'name'));
+
+        // Two runs undone at once; then a file without "-- down" stops the rollback before it starts.
+        $migrator->run();
+        file_put_contents("$dir/2026_12_17_000000_forever.sql", 'create table forever (id integer);');
+        $migrator->run();
+        try {
+            $migrator->rollback(2);
+            $this->fail('Rolled back a migration without a down section.');
+        } catch (\LogicException $e) {
+            $this->assertSame('Migration [2026_12_17_000000_forever] has no "-- down" section, so it can\'t be rolled back.', $e->getMessage());
+        }
+        $this->assertSame(5, $db->scalar('select count(*) from migrations'));
+
+        unlink("$dir/2026_12_17_000000_forever.sql");
+        $db->execute("delete from migrations where name = '2026_12_17_000000_forever'");
+        $this->assertSame(['2026_12_17_000003_add_color', '2026_12_17_000002_add_tag', '2026_12_17_000001_create_tags'], $migrator->rollback());
+    }
 }

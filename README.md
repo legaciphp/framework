@@ -325,7 +325,31 @@ public function index(NoteFilters $filters, PageInput $page, Connection $db): Pa
 
 `PageInput` reads `?page=2&per_page=25`, 15 per page by default and at most 100, next to the action's own filters. `fetchPage()` and `selectPage()` count the rows the query matches and fetch only the requested page; give the query an `order by` so pages don't overlap. The response holds `data` and `meta` with the current page, last page, items per page, total, and the positions of the first and last items. `Page::of($items, $total, $page, $perPage)` builds a page from anything, and `$page->map(fn ($row) => ...)` turns its items into others. `#[ListOf]` also types an action that returns a plain array.
 
-Migrations are plain SQL files in `database/migrations`, run in file name order. `php legaci make:migration create_notes` creates one, and `php legaci migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing.
+### Migrations and seeders
+
+Migrations are plain SQL files in `database/migrations` and each module's `database/migrations`, run together in file name order. `php legaci make:migration create_notes --module=Notes` creates one, and `php legaci migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing. A `-- down` line splits a file into the SQL that migrates and the SQL that undoes it:
+
+```sql
+create table notes (id integer primary key, title text not null);
+
+-- down
+drop table notes;
+```
+
+`php legaci migrate:rollback` undoes the last `migrate` run, newest file first, and `--step=3` undoes the last three. It checks every file first and changes nothing if one has no `-- down` section. Each file runs in a transaction, but MySQL commits table changes as it goes, so keep one change per file there.
+
+Seeders fill a development database. A module lists them, and `php legaci db:seed` runs each one's `run()`, with its dependencies injected, in a transaction:
+
+```php
+final class NotesModule extends Module
+{
+    protected array $dependsOn = [AccountsModule::class];
+
+    protected array $seeders = [Seeders\SampleNotes::class];
+}
+```
+
+A module's seeders run after those of the modules it depends on, so they can use the rows those made. `--module=Notes` runs one module's seeders.
 
 ## Authentication
 
@@ -590,7 +614,7 @@ class SendReport extends Command
 }
 ```
 
-Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
+Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `migrate:rollback`, `db:seed`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
 
 ## Tests
 

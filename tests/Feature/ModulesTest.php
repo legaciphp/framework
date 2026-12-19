@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use Legaci\Auth\Auth;
 use Legaci\Auth\Gate;
 use Legaci\Core\Application;
+use Legaci\Console\Kernel as ConsoleKernel;
+use Legaci\Database\Connection;
 use Legaci\Database\Migrator;
 use Legaci\Http\Kernel;
 use Legaci\Http\Request;
@@ -74,6 +76,25 @@ class ModulesTest extends TestCase
 
         config(['database' => ['driver' => 'sqlite', 'database' => ':memory:']]);
         $this->assertSame(['2026_12_17_000001_create_accounts'], $this->app->make(Migrator::class)->run());
+    }
+
+    public function test_db_seed_runs_each_modules_seeders_after_the_modules_it_depends_on(): void
+    {
+        $database = tempnam(sys_get_temp_dir(), 'legaci-seed-');
+        config(['database' => ['driver' => 'sqlite', 'database' => $database]]);
+        $console = $this->app->make(ConsoleKernel::class);
+        $this->assertSame(0, $console->call('migrate'));
+        $seeded = fn () => array_column($this->app->make(Connection::class)->select('select module from seeded'), 'module');
+
+        $this->assertSame(0, $console->call('db:seed'));
+        // By name, Admin comes before Publishing; it depends on Publishing, so it seeds after.
+        $this->assertSame(['Accounts', 'Publishing', 'Admin'], $seeded());
+        $this->assertStringContainsString('Seeded Publishing\Seeders\PublishingSeeder', $console->output());
+
+        $this->assertSame(0, $console->call('db:seed', ['--module' => 'Admin']));
+        $this->assertSame(['Accounts', 'Publishing', 'Admin', 'Admin'], $seeded());
+        $this->assertSame(1, $console->call('db:seed', ['--module' => 'Nope']));
+        unlink($database);
     }
 
     public function test_the_boundary_check_finds_every_reach_into_another_modules_internals(): void

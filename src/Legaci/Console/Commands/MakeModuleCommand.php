@@ -59,6 +59,9 @@ class MakeModuleCommand extends Command
                 /** Events from any module, to invokable listener classes. */
                 protected array \$listen = [];
 
+                /** Classes whose run() fills tables with development data, for `legaci db:seed`. */
+                protected array \$seeders = [];
+
                 public function register(): void
                 {
                     //
