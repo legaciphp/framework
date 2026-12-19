@@ -4,7 +4,7 @@ Legaci is an API-first PHP framework built on Symfony components: HttpFoundation
 
 Code is organised by feature, controllers declare their own routes with attributes, and every response and error is JSON by default.
 
-This repository is the framework package, `legaci/framework`. To start a new API, use the starter app at [legaciphp/legaci](https://github.com/legaciphp/legaci).
+This repository is the framework package, `legaci/framework`. To start a new API, install [the Legaci installer](https://github.com/legaciphp/installer) and run `legaci new my-api`, or `legaci new my-app --nuxt` for a Nuxt frontend beside it. The app comes from the starter at [legaciphp/legaci](https://github.com/legaciphp/legaci).
 
 ## Packages
 
