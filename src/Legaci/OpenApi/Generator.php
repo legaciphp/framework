@@ -194,6 +194,10 @@ final class Generator
                 : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'ErrorResponse');
         }
 
+        foreach ($route->getErrors() as $status) {
+            $responses[(string) $status] ??= $this->errorResponse($this->statusText($status), $status === 422 ? 'ValidationErrorResponse' : 'ErrorResponse');
+        }
+
         if ($parameters !== []) {
             $operation['parameters'] = $parameters;
         }

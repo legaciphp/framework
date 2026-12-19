@@ -3,6 +3,7 @@
 namespace Legaci\Routing;
 
 use Closure;
+use InvalidArgumentException;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
@@ -21,6 +22,9 @@ class Route
     protected ?int $status = null;
 
     protected ?string $host = null;
+
+    /** @var list<int> */
+    protected array $errors = [];
 
     /**
      * @param  list<string>  $methods
@@ -74,6 +78,34 @@ class Route
         $this->status = $status;
 
         return $this;
+    }
+
+    /**
+     * Error statuses the action itself answers, such as 404 from
+     * abort(404), so the OpenAPI document lists them. Statuses from the
+     * framework, such as 401 from auth and 422 from input, are listed already.
+     *
+     * @param  list<int>  $statuses
+     */
+    public function errors(array $statuses): static
+    {
+        foreach ($statuses as $status) {
+            if (! is_int($status) || $status < 400 || $status > 599) {
+                throw new InvalidArgumentException('Route errors must be HTTP error statuses from 400 to 599, got '.json_encode($status).'.');
+            }
+        }
+
+        $this->errors = array_values(array_unique([...$this->errors, ...$statuses]));
+
+        return $this;
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function getErrors(): array
+    {
+        return $this->errors;
     }
 
     /**

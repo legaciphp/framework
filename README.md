@@ -128,7 +128,8 @@ Legaci generates an OpenAPI 3.1 document from your routes, so the docs can't dri
 - Return types become responses, using the route's status code, or 204 for `void`.
 - Validation rules become schema constraints: `Length` is `minLength` or `minItems`, `Min` is `minimum`, `Email` is `format: email`, and so on.
 - Fields are required exactly when the validator requires them, and names follow `field_case`.
-- Routes that take input also document their 400 and 422 error responses.
+- Routes that take input also document their 400 and 422 error responses, and routes behind `auth` or `#[Can]` their 401 and 403.
+- Errors an action answers itself, such as `abort(404)`, are declared on its route: `#[Get('/orders/{id}', errors: [404])]`, or `->errors([404])` on a route defined in code.
 - Each operation is tagged with its feature folder (`App\Users\UserController` is `Users`), named by its route name, and summarised by the first line of the method's doc comment.
 
 Serve it from a route, or export it:
@@ -395,11 +396,7 @@ Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnau
 
 ### Contract checks
 
-`assertMatchesOpenApi()` checks a response against the app's own OpenAPI document, which the TypeScript client is generated from. The status must be one the matched operation documents, and the body must fit that status's schema: types, required fields, enums, date formats, and nested objects and lists. Objects may hold only the fields their schema lists, so a column you meant to keep private fails the test instead of reaching clients:
-
-```php
-$this->actingAs(1)->get('/ships')->assertOk()->assertMatchesOpenApi();
-```
+Every response a test receives is checked against the app's own OpenAPI document, which the TypeScript client is generated from. The status must be one the matched operation documents, and the body must fit that status's schema: types, required fields, enums, date formats, and nested objects and lists. Objects may hold only the fields their schema lists, so a column you meant to keep private fails the test instead of reaching clients:
 
 ```text
 The response breaks the OpenAPI contract:
@@ -408,7 +405,9 @@ The response breaks the OpenAPI contract:
 - body.data.0: "password_hash" isn't in the schema.
 ```
 
-Because the document is built from your types, most responses match by construction. The check catches what slips past the types: raw database rows returned where `#[ListOf]` promises a class, statuses such as `abort(404)` that the document doesn't list, and actions that return a `Response` or untyped data.
+Because the document is built from your types, most responses match by construction. The check catches what slips past them: raw database rows returned where `#[ListOf]` promises a class, and error statuses the document doesn't list, such as an `abort(404)` without `errors: [404]` on its route. Actions without a return type, or that return a `Response`, document no exact shape, so any body passes, and requests that match no route aren't checked.
+
+`$this->withoutContractChecks()` turns the checks off for the rest of a test. `assertMatchesOpenApi()` checks one response explicitly, which also works then.
 
 ## Deploying
 

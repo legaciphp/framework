@@ -5,16 +5,17 @@ namespace Tests\Feature;
 use DateTimeImmutable;
 use Legaci\Core\Application;
 use Legaci\Http\Input;
+use Legaci\OpenApi\Generator;
 use Legaci\Pagination\Page;
 use Legaci\Routing\Attributes\Delete;
 use Legaci\Routing\Attributes\Get;
 use Legaci\Routing\Attributes\Post;
 use Legaci\Routing\Router;
 use Legaci\Testing\MakesRequests;
-use Legaci\Testing\TestResponse;
 use Legaci\Validation\Rules\ListOf;
 use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Response;
 
 enum Mood: string
 {
@@ -54,7 +55,7 @@ final class ShipRow
 
 final class SnapshotController
 {
-    #[Get('/snapshots/{id}')]
+    #[Get('/snapshots/{id}', errors: [404])]
     public function show(int $id): Snapshot
     {
         $id === 404 && abort(404);
@@ -68,9 +69,13 @@ final class SnapshotController
     {
     }
 
+    /**
+     * Answers 404 without declaring it.
+     */
     #[Delete('/snapshots/{id}')]
     public function destroy(int $id): void
     {
+        $id === 404 && abort(404);
     }
 
     /**
@@ -92,21 +97,43 @@ class ContractTest extends TestCase
     {
         $app = new Application(sys_get_temp_dir().'/legaci-contract-test');
         config(['app.field_case' => 'snake']);
-        $app->make(Router::class)->registerController(SnapshotController::class);
+        $router = $app->make(Router::class);
+        $router->registerController(SnapshotController::class);
+        $router->get('/untyped', fn () => 'plain text');
+        $router->get('/page', fn (): Response => new Response('<p>Hi</p>', 202, ['Content-Type' => 'text/html']));
 
         return $app;
     }
 
-    public function test_responses_that_keep_the_contract_pass(): void
+    public function test_every_response_that_keeps_the_contract_passes(): void
     {
-        $this->get('/snapshots/7')->assertOk()->assertMatchesOpenApi();
-        $this->post('/snapshots', [])->assertInvalid(['note'])->assertMatchesOpenApi();
-        $this->delete('/snapshots/7')->assertNoContent()->assertMatchesOpenApi();
+        $this->get('/snapshots/7')->assertOk();
+        $this->get('/snapshots/404')->assertNotFound();
+        $this->post('/snapshots', [])->assertInvalid(['note']);
+        $this->delete('/snapshots/7')->assertNoContent();
+
+        // Untyped and Response-returning actions document no exact shape.
+        $this->get('/untyped')->assertOk();
+        $this->get('/page')->assertStatus(202);
+
+        // No route matched, so there's no operation to check.
+        $this->get('/nowhere')->assertNotFound();
+    }
+
+    public function test_declared_errors_are_documented_and_must_be_error_statuses(): void
+    {
+        $responses = json_decode(json_encode($this->app()->make(Generator::class)->generate()), true)['paths']['/snapshots/{id}']['get']['responses'];
+
+        $this->assertSame(['200', '404'], array_map('strval', array_keys($responses)));
+        $this->assertSame(['description' => 'Not Found', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/ErrorResponse']]]], $responses['404']);
+
+        $this->expectExceptionMessage('Route errors must be HTTP error statuses from 400 to 599, got "404".');
+        $this->app()->make(Router::class)->get('/broken', fn () => null)->errors(['404']);
     }
 
     public function test_each_field_that_breaks_the_schema_is_reported(): void
     {
-        $failure = $this->contractFailure($this->get('/ships')->assertOk());
+        $failure = $this->contractFailure(fn () => $this->get('/ships'));
 
         $this->assertStringContainsString('body.data.0.id: expected integer, got string.', $failure);
         $this->assertStringContainsString('body.data.0: missing the required field "active".', $failure);
@@ -114,16 +141,22 @@ class ContractTest extends TestCase
         $this->assertStringNotContainsString('body.meta', $failure);
     }
 
-    public function test_an_undocumented_status_or_an_unmatched_route_breaks_it(): void
+    public function test_an_undeclared_error_status_breaks_the_contract(): void
     {
-        $this->assertStringContainsString('The operation documents no 404 response; it documents 200.', $this->contractFailure($this->get('/snapshots/404')));
-        $this->assertStringContainsString('No route matched the request', $this->contractFailure($this->get('/nowhere')));
+        $this->assertStringContainsString('The operation documents no 404 response; it documents 204.', $this->contractFailure(fn () => $this->delete('/snapshots/404')));
     }
 
-    private function contractFailure(TestResponse $response): string
+    public function test_a_test_can_turn_the_checks_off_and_still_assert_explicitly(): void
+    {
+        $response = $this->withoutContractChecks()->get('/ships')->assertOk();
+
+        $this->assertStringContainsString('"password_hash" isn\'t in the schema.', $this->contractFailure(fn () => $response->assertMatchesOpenApi()));
+    }
+
+    private function contractFailure(callable $send): string
     {
         try {
-            $response->assertMatchesOpenApi();
+            $send();
         } catch (ExpectationFailedException $e) {
             return $e->getMessage();
         }

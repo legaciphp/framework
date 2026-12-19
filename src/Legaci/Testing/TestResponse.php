@@ -38,7 +38,7 @@ final class TestResponse
         $document = json_decode(json_encode(($this->openApi)()), true);
         $errors = (new Contract($document))->check($this->request, $this->response);
 
-        Assert::assertSame([], $errors, "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
+        Assert::assertSame(0, count($errors), "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
 
         return $this;
     }

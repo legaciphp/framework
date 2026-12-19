@@ -17,6 +17,7 @@ class Route
      * @param  string|list<string>  $middleware
      * @param  array<string, string>  $where  Parameter patterns, such as ['id' => '[0-9]+']
      * @param  int|null  $status  Status code for returned data, such as 201
+     * @param  list<int>  $errors  Error statuses the action itself answers, such as [404] from abort(404)
      */
     public function __construct(
         public array $methods,
@@ -25,6 +26,7 @@ class Route
         public string|array $middleware = [],
         public array $where = [],
         public ?int $status = null,
+        public array $errors = [],
     ) {
     }
 }

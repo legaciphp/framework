@@ -9,6 +9,7 @@ use Legaci\Core\Application;
 use Legaci\Http\Kernel;
 use Legaci\Http\Request;
 use Legaci\OpenApi\Generator;
+use Legaci\Routing\Router;
 use LogicException;
 
 /**
@@ -22,7 +23,9 @@ use LogicException;
  *     }
  *
  * Every request in a test goes to the same app, which forgets each
- * request's state afterwards, as a long-running worker does.
+ * request's state afterwards, as a long-running worker does. Every response
+ * is checked against the app's OpenAPI document, as assertMatchesOpenApi()
+ * does, unless the test calls withoutContractChecks().
  */
 trait MakesRequests
 {
@@ -30,6 +33,11 @@ trait MakesRequests
 
     /** @var array<string, string> */
     private array $defaultHeaders = [];
+
+    private bool $checksContract = true;
+
+    /** @var array{int, array}|null The route count the document was built for, and the document */
+    private ?array $openApi = null;
 
     /**
      * A freshly configured application, such as require base_path('bootstrap/app.php').
@@ -128,10 +136,38 @@ trait MakesRequests
         );
         $request->headers->add(['Accept' => 'application/json', ...$this->defaultHeaders, ...$headers]);
 
-        return new TestResponse(
-            $this->app()->make(Kernel::class)->handle($request),
-            $request,
-            fn () => $this->app()->make(Generator::class)->generate(),
-        );
+        $response = new TestResponse($this->app()->make(Kernel::class)->handle($request), $request, $this->openApiDocument(...));
+
+        // Requests that matched no route, such as a 404 for an unknown URL, have no operation to check.
+        if ($this->checksContract && $request->attributes->has('_legaci_route')) {
+            $response->assertMatchesOpenApi();
+        }
+
+        return $response;
+    }
+
+    /**
+     * Stop checking responses against the OpenAPI document for the rest of
+     * this test, such as one that sends deliberately broken responses.
+     */
+    protected function withoutContractChecks(): static
+    {
+        $this->checksContract = false;
+
+        return $this;
+    }
+
+    /**
+     * The app's OpenAPI document, built again only when routes are added.
+     */
+    private function openApiDocument(): array
+    {
+        $routes = count($this->app()->make(Router::class)->getRoutes());
+
+        if ($this->openApi === null || $this->openApi[0] !== $routes) {
+            $this->openApi = [$routes, $this->app()->make(Generator::class)->generate()];
+        }
+
+        return $this->openApi[1];
     }
 }

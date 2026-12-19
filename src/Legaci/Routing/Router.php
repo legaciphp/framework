@@ -242,6 +242,7 @@ class Router
                     'middleware' => [...(array) $route->middleware, ...$abilities],
                     'where' => $route->where,
                     'status' => $route->status,
+                    'errors' => $route->errors,
                 ];
             }
         }
@@ -262,6 +263,9 @@ class Router
         if ($definition['status'] !== null) {
             $route->status($definition['status']);
         }
+
+        // Route caches from before errors existed don't have the key.
+        $route->errors($definition['errors'] ?? []);
     }
 
     public function __call(string $method, array $parameters): RouteRegistrar

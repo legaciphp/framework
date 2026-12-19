@@ -39,10 +39,13 @@ final class Contract
         }
 
         $status = (string) $response->getStatusCode();
-        $documented = $operation['responses'][$status] ?? $operation['responses']['default'] ?? null;
+        $documented = $operation['responses'][$status] ?? null;
 
         if ($documented === null) {
-            return ["The operation documents no $status response; it documents ".implode(', ', array_keys($operation['responses'])).'.'];
+            // An action that returns a Response documents only "default": anything goes.
+            return isset($operation['responses']['default'])
+                ? []
+                : ["The operation documents no $status response; it documents ".implode(', ', array_keys($operation['responses'])).'.'];
         }
 
         $body = (string) $response->getContent();
@@ -52,17 +55,26 @@ final class Contract
             return $body === '' ? [] : ["The $status response is documented without a body, but it has one."];
         }
 
-        if (isset($content['text/plain'])) {
-            return $this->validate($body, $content['text/plain']['schema'], 'body');
+        $type = str_contains((string) $response->headers->get('Content-Type'), 'json') ? 'application/json' : 'text/plain';
+
+        if (! isset($content[$type])) {
+            // An action without a return type documents an empty JSON schema, which allows any body.
+            return in_array([], array_column($content, 'schema'), true)
+                ? []
+                : ["The $status response is documented as ".implode(' or ', array_keys($content)).", but it was sent as $type."];
+        }
+
+        if ($type === 'text/plain') {
+            return $this->validate($body, $content[$type]['schema'], 'body');
         }
 
         $data = json_decode($body);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
-            return ["The $status response is documented as JSON, but its body isn't JSON."];
+            return ["The $status response is sent as JSON, but its body isn't JSON."];
         }
 
-        return $this->validate($data, $content['application/json']['schema'] ?? [], 'body');
+        return $this->validate($data, $content[$type]['schema'], 'body');
     }
 
     /**
