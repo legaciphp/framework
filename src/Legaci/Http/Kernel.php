@@ -2,10 +2,12 @@
 
 namespace Legaci\Http;
 
+use Legaci\Auth\Auth;
 use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
 use Legaci\Pipeline\Pipeline;
 use Legaci\Routing\Router;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -26,6 +28,7 @@ class Kernel
      */
     public function handle(Request $request): Response
     {
+        $started = hrtime(true);
         $this->app->instance(Request::class, $request);
 
         try {
@@ -46,12 +49,36 @@ class Kernel
             }
 
             // Errors too, so a browser on another origin can read a 401 or 422.
-            return $cors->decorate($request, $response);
+            $cors->decorate($request, $response);
+
+            if ($this->app->make('config')->get('logging.requests', false)) {
+                $this->logRequest($request, $response, $started);
+            }
+
+            return $response;
         } catch (Throwable $e) {
             return $this->renderException($request, $e);
         } finally {
             $this->app->flushRequestState();
         }
+    }
+
+    /**
+     * One info entry per request, such as "GET /notes 200 in 3.1 ms", with
+     * the route and the user in its context.
+     */
+    protected function logRequest(Request $request, Response $response, int $started): void
+    {
+        $route = $request->route();
+
+        $this->app->make(LoggerInterface::class)->info('{method} {path} {status} in {duration_ms} ms', [
+            'method' => $request->getMethod(),
+            'path' => $request->getPathInfo(),
+            'status' => $response->getStatusCode(),
+            'duration_ms' => round((hrtime(true) - $started) / 1e6, 1),
+            'route' => $route?->getName() ?? $route?->uri,
+            'user' => $this->app->make(Auth::class)->id(),
+        ]);
     }
 
     protected function renderException(Request $request, Throwable $e): Response

@@ -7,6 +7,7 @@ use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Exceptions\Problem;
 use Legaci\Http\Request;
 use Legaci\Validation\ValidationException;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -21,18 +22,17 @@ class Handler
     {
     }
 
+    /**
+     * Log unexpected exceptions at the error level. HTTP errors, such as
+     * 404s and validation failures, are answers, not faults, so they aren't logged.
+     */
     public function report(Throwable $e): void
     {
         if ($e instanceof HttpException) {
             return;
         }
 
-        $directory = $this->app->storagePath('logs');
-
-        if (is_dir($directory) && is_writable($directory)) {
-            $line = sprintf("[%s] %s: %s in %s:%d\n%s\n\n", date('c'), $e::class, $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString());
-            file_put_contents($directory.'/legaci.log', $line, FILE_APPEND);
-        }
+        $this->app->make(LoggerInterface::class)->error($e::class.': '.$e->getMessage(), ['exception' => $e]);
     }
 
     /**

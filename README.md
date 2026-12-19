@@ -435,6 +435,16 @@ Because the document is built from your types, most responses match by construct
 
 `$this->withoutContractChecks()` turns the checks off for the rest of a test. `assertMatchesOpenApi()` checks one response explicitly, which also works then.
 
+## Logging
+
+Type-hint `Psr\Log\LoggerInterface` to log. Legaci's logger appends one entry per line, fills `{placeholders}` from the context, and logs an exception under `exception` with its class, message, location, and trace:
+
+```php
+$logger->warning('Payment {id} was declined.', ['id' => $payment->id]);
+```
+
+`config/logging.php` sets the `path`, a file or a stream such as `php://stderr` for containers; the `format`, `line` for people or `json` for log collectors; and the lowest `level` kept. Unexpected exceptions are logged at the error level; HTTP errors such as 404s and validation failures are answers, not faults, so they aren't. Set `requests` to log one info entry per request, such as `GET /notes 200 in 3.1 ms`, with its route and user. A log that can't be written goes to PHP's own error log instead of failing the request. Any other PSR-3 logger, such as Monolog, can replace it by binding `LoggerInterface` in a service provider.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
