@@ -129,6 +129,52 @@ class DatabaseTest extends TestCase
         $this->assertSame(1, $db->scalar('select count(*) from tags'));
     }
 
+    public function test_the_query_builder_filters_sorts_pages_and_writes_with_bound_values_and_quoted_names(): void
+    {
+        $this->db->execute('create table tasks (id integer primary key, title text not null, priority integer not null, owner text)');
+        foreach ([[1, 'Write', 3, 'ada'], [2, 'Test', 1, null], [3, 'Ship', 3, 'grace'], [4, 'Fix', 2, 'ada'], [5, 'Plan', 3, null]] as [$id, $title, $priority, $owner]) {
+            $this->db->table('tasks')->insert(['id' => $id, 'title' => $title, 'priority' => $priority, 'owner' => $owner]);
+        }
+        $ids = fn ($query) => array_column($query->get(), 'id');
+        $tasks = fn () => $this->db->table('tasks');
+
+        $this->assertSame([3, 1], $ids($tasks()->where('priority', 3)->where('owner', '!=', null)->orderBy('title')));
+        $this->assertSame([5, 2], $ids($tasks()->where('owner', null)->orderBy('id', 'DESC')));
+        $this->assertSame([4, 2], $ids($tasks()->where('priority', '<', 3)->orderBy('priority', 'desc')));
+        $this->assertSame([1, 4], $ids($tasks()->where('owner', ['ada', 'nobody'])));
+        $this->assertSame([3], $ids($tasks()->where('owner', '!=', ['ada'])), 'not in skips nulls, as SQL does.');
+        $this->assertSame([], $ids($tasks()->where('owner', [])));
+        $this->assertSame([2, 4], $ids($tasks()->whereRaw('lower(title) like ? or priority < ?', ['%t%', 3])->where('id', '!=', 1)->orderBy('id')->offset(0)), 'A raw condition is wrapped, so its "or" stays inside.');
+        $this->assertSame([3, 5, 4], $ids($tasks()->orderBy('priority', 'desc')->orderBy('id')->offset(1)->limit(3)));
+        $this->assertSame([4, 2], $ids($tasks()->orderBy('priority', 'desc')->offset(3)));
+        $this->assertSame([['title' => 'Ship']], $tasks()->select('title')->where('id', 3)->get());
+
+        $page = $tasks()->where('priority', 3)->orderBy('id', 'desc')->page(2, 2);
+        $this->assertSame([1], array_column($page->data, 'id'));
+        $this->assertSame([3, 2], [$page->meta->total, $page->meta->lastPage]);
+        $this->assertSame('Fix', $tasks()->where('owner', 'ada')->orderBy('id', 'desc')->value('title'));
+        $this->assertNull($tasks()->where('id', 99)->value('title'));
+        $this->assertSame([2, true, false], [$tasks()->where('owner', 'ada')->count(), $tasks()->where('id', 5)->exists(), $tasks()->where('id', 6)->exists()]);
+
+        $this->assertSame(2, $tasks()->where('owner', 'ada')->update(['owner' => 'grace', 'priority' => 0]));
+        $this->assertSame([1, 3, 4], $ids($tasks()->where('owner', 'grace')->orderBy('id')));
+        $this->assertSame(2, $tasks()->where('priority', 0)->delete());
+        $this->assertSame([2, 3, 5], $ids($tasks()->orderBy('id')));
+
+        // Names are quoted, so a sort column from a request can't run SQL; operators come from a fixed list.
+        try {
+            $tasks()->orderBy('title"; drop table tasks; --')->get();
+            $this->fail('Ordered by a column that is not a name.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('[title"; drop table tasks; --] isn\'t a column name.', $e->getMessage());
+        }
+        $this->assertSame(3, $tasks()->count());
+        $this->assertSame([3, 2], $ids($tasks()->where('tasks.id', '<', 5)->orderBy('tasks.title')), 'table.column works.');
+        $this->assertSame('`a``b`.`c`', (new Connection(['driver' => 'mysql']))->quote('a`b.c'));
+        $this->expectExceptionMessage('Unknown operator [or 1=1 or]');
+        $tasks()->where('id', 'or 1=1 or', 1);
+    }
+
     public function test_rollback_undoes_the_last_run_newest_first_and_refuses_files_without_a_down_section(): void
     {
         $dir = sys_get_temp_dir().'/legaci-rollback-'.bin2hex(random_bytes(4));

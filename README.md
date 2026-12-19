@@ -308,6 +308,21 @@ public function index(Connection $db, Auth $auth): array
 
 A parameter reads the column with its own name or its snake_case name, converted to its type: integers, floats, booleans, strings, dates, backed enums, and arrays stored as JSON. `select()` and `selectOne()` return arrays, `scalar()` returns one value, `execute()` returns the number of changed rows, and `insert($table, $values)` returns the new ID. `transaction(fn ($db) => ...)` commits when the closure returns and rolls back when it throws; a transaction inside another joins it.
 
+For the everyday filtering, sorting, and writing, `$db->table()` builds the SQL:
+
+```php
+$notes = $db->table('notes')
+    ->where('user_id', $auth->id())
+    ->where('archived_at', null)              // is null
+    ->where('status', ['draft', 'review'])    // in (...)
+    ->orderBy($filters->sort, 'desc')
+    ->page($page->page, $page->perPage, Note::class);
+
+$db->table('notes')->where('id', $id)->update(['title' => $input->title]);
+```
+
+`where()` takes a value, or an operator such as `>`, `like`, or `!=` and a value, and conditions join with `and`; `whereRaw('lower(email) = ?', [$email])` adds one in SQL. A query reads with `get()`, `first()`, `fetch(Note::class)`, `fetchOne()`, `page()`, `value('title')`, `count()`, or `exists()`, takes `select()`, `limit()`, and `offset()`, and writes with `insert()`, `update()`, and `delete()`. Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL.
+
 `config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql`, or `pgsql`. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
 
 ### Pagination

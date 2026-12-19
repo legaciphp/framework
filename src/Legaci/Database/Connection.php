@@ -224,11 +224,24 @@ class Connection implements Resettable
         return $statement;
     }
 
-    protected function quote(string $identifier): string
+    /**
+     * Quote a table or column name, such as "notes" or "notes.user_id", so
+     * any string is safe in SQL as a name.
+     */
+    public function quote(string $identifier): string
     {
         $quote = $this->driver() === 'mysql' ? '`' : '"';
 
-        return $quote.str_replace($quote, $quote.$quote, $identifier).$quote;
+        return implode('.', array_map(fn (string $part) => $quote.str_replace($quote, $quote.$quote, $part).$quote, explode('.', $identifier)));
+    }
+
+    /**
+     * Start a query on one table, for the everyday filtering, sorting, and
+     * paging; write SQL for the rest.
+     */
+    public function table(string $table): Query
+    {
+        return new Query($this, $table);
     }
 
     protected function connect(): PDO
