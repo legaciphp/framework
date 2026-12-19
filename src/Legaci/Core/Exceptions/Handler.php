@@ -4,6 +4,7 @@ namespace Legaci\Core\Exceptions;
 
 use Legaci\Core\Application;
 use Legaci\Http\Exceptions\HttpException;
+use Legaci\Http\Exceptions\Problem;
 use Legaci\Http\Request;
 use Legaci\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -35,17 +36,31 @@ class Handler
     }
 
     /**
-     * Render every error as JSON. Messages of unexpected exceptions stay
-     * hidden unless app.debug is on, which also adds where it was thrown.
+     * Render every error as an RFC 9457 problem (application/problem+json):
+     *
+     *     {"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Contact not found."}
+     *
+     * "about:blank" means the status says it all, and title is the status
+     * text. A Problem brings its own type, title, and extension members, and
+     * a validation error adds "errors" by field path. The detail of an
+     * unexpected exception stays hidden unless app.debug is on, which also
+     * adds where it was thrown.
      */
     public function render(Request $request, Throwable $e): JsonResponse
     {
         $isHttp = $e instanceof HttpException;
         $status = $isHttp ? $e->getStatusCode() : 500;
         $debug = (bool) $this->app->make('config')->get('app.debug', false);
-        $title = Response::$statusTexts[$status] ?? 'Error';
 
-        $data = ['message' => $isHttp || $debug ? ($e->getMessage() ?: $title) : 'Server Error'];
+        $data = [
+            'type' => $e instanceof Problem ? $e->type : 'about:blank',
+            'title' => $e instanceof Problem ? $e->title : (Response::$statusTexts[$status] ?? 'Error'),
+            'status' => $status,
+        ];
+
+        if (($isHttp || $debug) && ! in_array($e->getMessage(), ['', $data['title']], true)) {
+            $data['detail'] = $e->getMessage();
+        }
 
         if ($e instanceof ValidationException) {
             $data['errors'] = $e->errors;
@@ -60,6 +75,9 @@ class Handler
             ];
         }
 
-        return new JsonResponse($data, $status, $isHttp ? $e->getHeaders() : []);
+        // Extensions can't replace the standard members.
+        $data += $e instanceof Problem ? $e->extensions : [];
+
+        return new JsonResponse($data, $status, ['Content-Type' => 'application/problem+json', ...($isHttp ? $e->getHeaders() : [])]);
     }
 }

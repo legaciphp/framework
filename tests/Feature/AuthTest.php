@@ -64,8 +64,8 @@ class AuthTest extends TestCase
 
         $this->assertStringStartsWith('lgc_', $ada);
         $this->assertSame([200, ['id' => 1, 'displayName' => 'Ada'], null], $this->send('/me', $ada));
-        $this->assertSame([401, ['message' => 'Unauthenticated.'], 'Bearer'], $this->send('/me'));
-        $this->assertSame([401, ['message' => 'Unauthenticated.'], 'Bearer'], $this->send('/me', $ada.'x'));
+        $this->assertSame([401, ['type' => 'about:blank', 'title' => 'Unauthorized', 'status' => 401, 'detail' => 'Unauthenticated.'], 'Bearer'], $this->send('/me'));
+        $this->assertSame([401, ['type' => 'about:blank', 'title' => 'Unauthorized', 'status' => 401, 'detail' => 'Unauthenticated.'], 'Bearer'], $this->send('/me', $ada.'x'));
 
         // Only the hash is stored, and a revoked token stops working.
         $this->assertSame(0, $this->app->make(Connection::class)->scalar('select count(*) from api_tokens where hash = ?', [$ada]));
@@ -141,7 +141,7 @@ class AuthTest extends TestCase
             'not yet valid' => $this->sign(['sub' => '1', 'exp' => time() + 60, 'nbf' => time() + 30]),
             'garbage' => 'abc',
         ] as $case => $token) {
-            $this->assertSame([401, ['message' => 'Unauthenticated.'], 'Bearer'], $this->send('/claims', $token), $case);
+            $this->assertSame([401, ['type' => 'about:blank', 'title' => 'Unauthorized', 'status' => 401, 'detail' => 'Unauthenticated.'], 'Bearer'], $this->send('/claims', $token), $case);
         }
     }
 

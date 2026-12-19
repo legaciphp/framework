@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use Closure;
 use Legaci\Core\Application;
+use Legaci\Http\Exceptions\Problem;
 use Legaci\Http\Kernel;
 use Legaci\Http\Middleware;
 use Legaci\Http\Request;
@@ -114,10 +115,10 @@ class RoutingTest extends TestCase
         $wrongMethod = $this->send('GET', '/orders');
 
         $this->assertSame(404, $notFound->getStatusCode());
-        $this->assertSame(['message' => 'Not Found'], json_decode($notFound->getContent(), true));
+        $this->assertSame(['type' => 'about:blank', 'title' => 'Not Found', 'status' => 404], json_decode($notFound->getContent(), true));
         $this->assertSame(405, $wrongMethod->getStatusCode());
         $this->assertSame('POST', $wrongMethod->headers->get('Allow'));
-        $this->assertSame(['message' => 'Method Not Allowed'], json_decode($wrongMethod->getContent(), true));
+        $this->assertSame(['type' => 'about:blank', 'title' => 'Method Not Allowed', 'status' => 405], json_decode($wrongMethod->getContent(), true));
     }
 
     public function test_typed_input_is_validated_and_output_classes_become_json(): void
@@ -146,7 +147,10 @@ class RoutingTest extends TestCase
 
         $this->assertSame(422, $invalid->getStatusCode());
         $this->assertSame([
-            'message' => 'The given data was invalid.',
+            'type' => 'about:blank',
+            'title' => 'Unprocessable Content',
+            'status' => 422,
+            'detail' => 'The given data was invalid.',
             'errors' => [
                 'email' => ['This field is required.'],
                 'address' => ['This field is required.'],
@@ -166,14 +170,22 @@ class RoutingTest extends TestCase
     public function test_abort_exceptions_and_empty_results_become_json_responses(): void
     {
         $this->router->get('/secret', fn () => abort(403, 'Nope'));
+        $this->router->get('/seat', fn () => throw new Problem(409, 'https://example.com/problems/seat-taken', 'The seat is taken.', 'Seat 14C was just booked.', ['seat' => '14C', 'status' => 200, 'title' => 'Fine']));
         $this->router->get('/broken', fn () => throw new \LogicException('internal detail'));
         $this->router->delete('/orders/{id}', fn (int $id) => null);
 
-        $this->assertSame(403, $this->send('GET', '/secret')->getStatusCode());
+        $secret = $this->send('GET', '/secret');
+        $this->assertSame('application/problem+json', $secret->headers->get('Content-Type'));
+        $this->assertSame(['type' => 'about:blank', 'title' => 'Forbidden', 'status' => 403, 'detail' => 'Nope'], json_decode($secret->getContent(), true));
+
+        // A Problem's extensions sit beside the standard members but can't replace them.
+        $seat = $this->send('GET', '/seat');
+        $this->assertSame(409, $seat->getStatusCode());
+        $this->assertSame(['type' => 'https://example.com/problems/seat-taken', 'title' => 'The seat is taken.', 'status' => 409, 'detail' => 'Seat 14C was just booked.', 'seat' => '14C'], json_decode($seat->getContent(), true));
 
         $broken = $this->send('GET', '/broken');
         $this->assertSame(500, $broken->getStatusCode());
-        $this->assertSame(['message' => 'Server Error'], json_decode($broken->getContent(), true));
+        $this->assertSame(['type' => 'about:blank', 'title' => 'Internal Server Error', 'status' => 500], json_decode($broken->getContent(), true));
         $this->assertSame(204, $this->send('DELETE', '/orders/9')->getStatusCode());
     }
 }

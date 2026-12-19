@@ -38,7 +38,7 @@ class OpenApiTest extends TestCase
         $this->assertSame(['required' => true, 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/OrderInput']]]], $store['requestBody']);
         $this->assertSame(['201', '400', '422'], array_map('strval', array_keys($store['responses'])));
         $this->assertSame(['$ref' => '#/components/schemas/OrderOutput'], $store['responses']['201']['content']['application/json']['schema']);
-        $this->assertSame(['$ref' => '#/components/schemas/ValidationErrorResponse'], $store['responses']['422']['content']['application/json']['schema']);
+        $this->assertSame(['$ref' => '#/components/schemas/ValidationProblem'], $store['responses']['422']['content']['application/problem+json']['schema']);
     }
 
     public function test_get_inputs_become_query_parameters_and_path_parameters_are_typed(): void

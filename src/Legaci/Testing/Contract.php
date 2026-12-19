@@ -55,16 +55,17 @@ final class Contract
             return $body === '' ? [] : ["The $status response is documented without a body, but it has one."];
         }
 
-        $type = str_contains((string) $response->headers->get('Content-Type'), 'json') ? 'application/json' : 'text/plain';
+        // The media type without parameters, such as "application/problem+json".
+        $type = strtolower(trim(explode(';', (string) $response->headers->get('Content-Type'))[0]));
 
         if (! isset($content[$type])) {
             // An action without a return type documents an empty JSON schema, which allows any body.
             return in_array([], array_column($content, 'schema'), true)
                 ? []
-                : ["The $status response is documented as ".implode(' or ', array_keys($content)).", but it was sent as $type."];
+                : ["The $status response is documented as ".implode(' or ', array_keys($content)).', but it was sent as '.($type ?: 'no content type').'.'];
         }
 
-        if ($type === 'text/plain') {
+        if (! str_ends_with($type, 'json')) {
             return $this->validate($body, $content[$type]['schema'], 'body');
         }
 
@@ -165,6 +166,8 @@ final class Contract
         foreach ($fields as $name => $item) {
             if (array_key_exists($name, $properties)) {
                 array_push($errors, ...$this->validate($item, $properties[$name], "$at.$name"));
+            } elseif (($schema['additionalProperties'] ?? null) === true) {
+                continue;
             } elseif (isset($schema['additionalProperties'])) {
                 array_push($errors, ...$this->validate($item, $schema['additionalProperties'], "$at.$name"));
             } elseif ($properties !== []) {

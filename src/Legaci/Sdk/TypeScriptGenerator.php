@@ -349,18 +349,24 @@ final class TypeScriptGenerator
               | { readonly items: Shape }
               | { readonly fields: { readonly [field: string]: Shape } };
 
-            /** A response with an error status. `body` holds the parsed response. */
+            /**
+             * A response with an error status. The API answers errors as RFC 9457
+             * problems: `message` is the problem's detail, or else its title, and
+             * `type` names the kind of problem ("about:blank" when the status says
+             * it all). `body` holds the parsed response, with any extension members.
+             */
             export class ApiError extends Error {
               readonly status: number;
+              readonly type: string;
               readonly body: unknown;
 
               constructor(status: number, body: unknown) {
-                const message = typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
-                  ? body.message
-                  : `Request failed with status ${status}`;
-                super(message);
+                const problem = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+                const text = (value: unknown) => typeof value === 'string' && value !== '' ? value : undefined;
+                super(text(problem.detail) ?? text(problem.title) ?? `Request failed with status ${status}`);
                 this.name = 'ApiError';
                 this.status = status;
+                this.type = text(problem.type) ?? 'about:blank';
                 this.body = body;
               }
             }

@@ -31,8 +31,8 @@ class ApplicationTest extends TestCase
 
         $this->assertSame([200, ['name' => 'Legaci', 'version' => Application::VERSION]], $this->get($app, '/v1'));
         $this->assertSame([200, ['id' => 42]], $this->get($app, '/v1/users/42'));
-        $this->assertSame([404, ['message' => 'Not Found']], $this->get($app, '/v1/users/abc'));
-        $this->assertSame([404, ['message' => 'Not Found']], $this->get($app, '/'));
+        $this->assertSame([404, ['type' => 'about:blank', 'title' => 'Not Found', 'status' => 404]], $this->get($app, '/v1/users/abc'));
+        $this->assertSame([404, ['type' => 'about:blank', 'title' => 'Not Found', 'status' => 404]], $this->get($app, '/'));
         $this->assertSame('/v1/me', route('users.me', absolute: false));
         $this->assertSame('testing', $app->environment());
     }

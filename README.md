@@ -48,9 +48,22 @@ return Application::configure(basePath: dirname(__DIR__))
     ->create();
 ```
 
-Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404)` ends a request with a JSON error.
+Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an error.
 
-Errors render as `{"message": "..."}`, with `errors` added for invalid input. To give your API its own error format, bind a subclass of `Legaci\Core\Exceptions\Handler` in a service provider and override `render()`. A path no route matches throws `Legaci\Http\Exceptions\NoMatchingRouteException` and a body that isn't valid JSON throws `MalformedJsonException`, so your handler can reword them without matching on messages.
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem, sent as `application/problem+json`, so clients handle one shape for every failure:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Order not found."}
+```
+
+`type` is `about:blank` when the status says it all, and `title` is then the status text. `detail` says what went wrong this time; an unexpected exception's message stays out of it unless `app.debug` is on. For failures a client should tell apart by more than the status, throw a `Legaci\Http\Exceptions\Problem` with your own type URI, title, and extension members, which sit beside the standard ones:
+
+```php
+throw new Problem(409, 'https://example.com/problems/seat-taken', 'The seat is taken.',
+    detail: 'Seat 14C was booked a moment ago.', extensions: ['seat' => '14C']);
+```
+
+To change how errors render, bind a subclass of `Legaci\Core\Exceptions\Handler` in a service provider and override `render()`. A path no route matches throws `Legaci\Http\Exceptions\NoMatchingRouteException` and a body that isn't valid JSON throws `MalformedJsonException`, so your handler can reword them without matching on messages.
 
 A routes file is optional. Pass `routes: __DIR__.'/../routes/api.php'` and register routes on the `$router` variable it receives.
 
@@ -106,7 +119,10 @@ Invalid input ends the request with a 422 response listing every error by field 
 
 ```json
 {
-    "message": "The given data was invalid.",
+    "type": "about:blank",
+    "title": "Unprocessable Content",
+    "status": 422,
+    "detail": "The given data was invalid.",
     "errors": {
         "email": ["Must be a valid email address."],
         "items.1.quantity": ["Must be at least 1."]
@@ -162,7 +178,7 @@ try {
 }
 ```
 
-Each schema becomes an interface or type, and each route a method named after its route name (`orders.store` is `ordersStore`). Path parameters come first, then the request body, then query parameters. Other error statuses throw `ApiError` with `status` and the parsed `body`.
+Each schema becomes an interface or type, and each route a method named after its route name (`orders.store` is `ordersStore`). Path parameters come first, then the request body, then query parameters. Other error statuses throw `ApiError`, whose `message` is the problem's detail or title, with `status`, the problem's `type`, and the parsed `body` with any extension members. The OpenAPI document describes errors with the `Problem` and `ValidationProblem` schemas.
 
 Date-time fields in responses arrive as `Date` objects, including inside nested objects and lists. Date fields in input accept a `Date`, sent as an ISO 8601 string in UTC, or a string. For a date-only field, such as a delivery day, send a string like `'2026-12-24'`: a `Date` made at local midnight can fall on the previous day in UTC.
 

@@ -77,7 +77,7 @@ class AuthorizationTest extends TestCase
     public function test_a_route_checks_its_ability_with_the_signed_in_user_and_route_parameters(): void
     {
         $this->delete('/members/2')->assertUnauthorized();
-        $this->actingAs(2)->delete('/members/1')->assertForbidden()->assertJsonPath('message', 'This action is not allowed.');
+        $this->actingAs(2)->delete('/members/1')->assertForbidden()->assertJson(['title' => 'Forbidden', 'status' => 403, 'detail' => 'This action is not allowed.']);
 
         // The owner may delete others but not themself: the check sees {id}.
         $this->actingAs(1)->delete('/members/1')->assertForbidden();

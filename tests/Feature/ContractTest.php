@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use DateTimeImmutable;
 use Legaci\Core\Application;
+use Legaci\Http\Exceptions\Problem;
 use Legaci\Http\Input;
 use Legaci\OpenApi\Generator;
 use Legaci\Pagination\Page;
@@ -64,6 +65,12 @@ final class SnapshotController
         return new Snapshot($id, 2.0, true, null, Mood::Calm, new DateTimeImmutable('2026-12-19T10:30:00Z'), ['a', 'b'], $earlier, (object) []);
     }
 
+    #[Post('/snapshots/{id}/hold', errors: [409])]
+    public function hold(int $id): void
+    {
+        throw new Problem(409, 'https://example.com/problems/held', 'The snapshot is held.', extensions: ['holder' => 'Ada']);
+    }
+
     #[Post('/snapshots')]
     public function store(SnapshotInput $input): void
     {
@@ -109,6 +116,7 @@ class ContractTest extends TestCase
     {
         $this->get('/snapshots/7')->assertOk();
         $this->get('/snapshots/404')->assertNotFound();
+        $this->post('/snapshots/7/hold')->assertStatus(409)->assertJson(['type' => 'https://example.com/problems/held', 'holder' => 'Ada']);
         $this->post('/snapshots', [])->assertInvalid(['note']);
         $this->delete('/snapshots/7')->assertNoContent();
 
@@ -125,7 +133,7 @@ class ContractTest extends TestCase
         $responses = json_decode(json_encode($this->app()->make(Generator::class)->generate()), true)['paths']['/snapshots/{id}']['get']['responses'];
 
         $this->assertSame(['200', '404'], array_map('strval', array_keys($responses)));
-        $this->assertSame(['description' => 'Not Found', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/ErrorResponse']]]], $responses['404']);
+        $this->assertSame(['description' => 'Not Found', 'content' => ['application/problem+json' => ['schema' => ['$ref' => '#/components/schemas/Problem']]]], $responses['404']);
 
         $this->expectExceptionMessage('Route errors must be HTTP error statuses from 400 to 599, got "404".');
         $this->app()->make(Router::class)->get('/broken', fn () => null)->errors(['404']);

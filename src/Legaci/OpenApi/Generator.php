@@ -47,23 +47,32 @@ final class Generator
 {
     private const SCALARS = ['string' => 'string', 'int' => 'integer', 'float' => 'number', 'bool' => 'boolean'];
 
+    private const PROBLEM_MEMBERS = [
+        'type' => ['type' => 'string', 'description' => 'A URI that names the kind of problem; "about:blank" when the status says it all.'],
+        'title' => ['type' => 'string', 'description' => 'A short summary, the same for every problem of this type.'],
+        'status' => ['type' => 'integer'],
+        'detail' => ['type' => 'string', 'description' => 'What went wrong this time.'],
+    ];
+
+    /** RFC 9457 problems. Clients must ignore members they don't know, so any others may appear. */
     private const ERROR_SCHEMAS = [
-        'ErrorResponse' => [
+        'Problem' => [
             'type' => 'object',
-            'properties' => ['message' => ['type' => 'string']],
-            'required' => ['message'],
+            'properties' => self::PROBLEM_MEMBERS,
+            'required' => ['type', 'title', 'status'],
+            'additionalProperties' => true,
         ],
-        'ValidationErrorResponse' => [
+        'ValidationProblem' => [
             'type' => 'object',
-            'properties' => [
-                'message' => ['type' => 'string'],
+            'properties' => self::PROBLEM_MEMBERS + [
                 'errors' => [
                     'type' => 'object',
                     'description' => 'Error messages keyed by field path, such as "items.0.quantity".',
                     'additionalProperties' => ['type' => 'array', 'items' => ['type' => 'string']],
                 ],
             ],
-            'required' => ['message', 'errors'],
+            'required' => ['type', 'title', 'status', 'errors'],
+            'additionalProperties' => true,
         ],
     ];
 
@@ -167,10 +176,10 @@ final class Generator
                     'required' => $required !== [],
                     'content' => ['application/json' => ['schema' => count($refs) === 1 ? $refs[0] : ['allOf' => $refs]]],
                 ];
-                $responses['400'] = $this->errorResponse('The request body is not valid JSON.', 'ErrorResponse');
+                $responses['400'] = $this->errorResponse('The request body is not valid JSON.', 'Problem');
             }
 
-            $responses['422'] = $this->errorResponse('The given data was invalid.', 'ValidationErrorResponse');
+            $responses['422'] = $this->errorResponse('The given data was invalid.', 'ValidationProblem');
         }
 
         $middleware = $this->router->gatherMiddleware($route);
@@ -178,7 +187,7 @@ final class Generator
         if (in_array(Authenticate::class, $middleware, true)) {
             $this->usesBearerAuth = true;
             $operation['security'] = [['bearerAuth' => []]];
-            $responses['401'] = $this->errorResponse('The bearer token is missing or invalid.', 'ErrorResponse');
+            $responses['401'] = $this->errorResponse('The bearer token is missing or invalid.', 'Problem');
         }
 
         $abilities = array_map(
@@ -188,14 +197,14 @@ final class Generator
 
         if ($abilities !== []) {
             // The Gate answers 401 for guests, with or without the auth middleware.
-            $responses['401'] ??= $this->errorResponse('The request is not authenticated.', 'ErrorResponse');
+            $responses['401'] ??= $this->errorResponse('The request is not authenticated.', 'Problem');
             $responses['403'] = $this->errorResponse(count($abilities) === 1
                 ? 'The user lacks the '.reset($abilities).' ability.'
-                : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'ErrorResponse');
+                : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'Problem');
         }
 
         foreach ($route->getErrors() as $status) {
-            $responses[(string) $status] ??= $this->errorResponse($this->statusText($status), $status === 422 ? 'ValidationErrorResponse' : 'ErrorResponse');
+            $responses[(string) $status] ??= $this->errorResponse($this->statusText($status), $status === 422 ? 'ValidationProblem' : 'Problem');
         }
 
         if ($parameters !== []) {
@@ -303,7 +312,7 @@ final class Generator
 
         return [
             'description' => $description,
-            'content' => ['application/json' => ['schema' => ['$ref' => "#/components/schemas/$schema"]]],
+            'content' => ['application/problem+json' => ['schema' => ['$ref' => "#/components/schemas/$schema"]]],
         ];
     }
 
