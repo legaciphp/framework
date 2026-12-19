@@ -2,6 +2,7 @@
 
 namespace Legaci\Routing;
 
+use Legaci\Http\Cors;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Json;
 use Legaci\Http\Middleware;
@@ -26,6 +27,7 @@ class RoutingServiceProvider extends ServiceProvider
         // Stateless apart from per-class caches, so one instance serves every request.
         $this->app->singleton(Validator::class);
         $this->app->singleton(Json::class);
+        $this->app->singleton(Cors::class);
         $this->app->singleton(FieldNames::class, fn ($app) => new FieldNames($app->make('config')->get('app.field_case')));
         $this->app->alias(Request::class, SymfonyRequest::class);
         $this->app->alias(Request::class, 'request');

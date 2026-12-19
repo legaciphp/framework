@@ -18,8 +18,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class Cors
 {
+    /** @var list<string> */
+    private readonly array $origins;
+
     public function __construct(private Repository $config)
     {
+        $this->origins = array_values(array_filter((array) $config->get('cors.origins', [])));
     }
 
     public function isPreflight(Request $request): bool
@@ -27,7 +31,7 @@ final class Cors
         return $request->isMethod('OPTIONS')
             && $request->headers->has('Origin')
             && $request->headers->has('Access-Control-Request-Method')
-            && $this->origins() !== [];
+            && $this->origins !== [];
     }
 
     /**
@@ -60,7 +64,7 @@ final class Cors
      */
     public function decorate(Request $request, Response $response): Response
     {
-        if ($this->origins() === [] || ! $request->headers->has('Origin')) {
+        if ($this->origins === [] || ! $request->headers->has('Origin')) {
             return $response;
         }
 
@@ -83,7 +87,7 @@ final class Cors
     {
         $origin = (string) $request->headers->get('Origin');
 
-        foreach ($this->origins() as $allowed) {
+        foreach ($this->origins as $allowed) {
             if ($allowed === '*') {
                 return $this->config->get('cors.credentials', false) ? $origin : '*';
             }
@@ -106,13 +110,5 @@ final class Cors
         }
 
         return $response;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function origins(): array
-    {
-        return array_values(array_filter((array) $this->config->get('cors.origins', [])));
     }
 }
