@@ -7,9 +7,11 @@ use Legaci\Modules\Modules;
 
 class MakeControllerCommand extends Command
 {
+    use ScaffoldsTests;
+
     protected string $signature = 'make:controller {name : The feature folder and class, such as Users/UserController, or Billing/Invoices/InvoiceController in the Billing module}';
 
-    protected string $description = 'Create a new controller in a feature folder';
+    protected string $description = 'Create a new controller in a feature folder, with a test for its route';
 
     public function handle(): int
     {
@@ -42,6 +44,7 @@ class MakeControllerCommand extends Command
         $namespace = rtrim($root.'\\'.str_replace('/', '\\', dirname($name) === '.' ? '' : dirname($name)), '\\');
         $class = basename($name);
         $uri = '/'.strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', substr($class, 0, -strlen('Controller'))));
+        $route = substr($uri, 1).'.index';
 
         if (! is_dir(dirname($path))) {
             mkdir(dirname($path), 0755, true);
@@ -56,7 +59,7 @@ class MakeControllerCommand extends Command
 
             final class $class
             {
-                #[Get('$uri')]
+                #[Get('$uri', name: '$route')]
                 public function index(): array
                 {
                     return [];
@@ -66,6 +69,35 @@ class MakeControllerCommand extends Command
             PHP);
 
         $this->info("Controller [$path] created successfully.");
+
+        // The test sits in the module's tests/, or the app's tests/Feature/, in the same feature folder.
+        $folder = dirname($name) === '.' ? '' : dirname($name);
+        $testRoot = $found !== null ? $found->path('tests') : $this->app->basePath('tests/Feature');
+        $testNamespace = rtrim(($found !== null ? "$module\\Tests" : 'Tests\\Feature').'\\'.str_replace('/', '\\', $folder), '\\');
+        $test = rtrim("$testRoot/$folder", '/')."/{$class}Test.php";
+
+        if (file_exists($test)) {
+            $this->comment("Test [$test] already exists, so it was left as it is.");
+
+            return self::SUCCESS;
+        }
+
+        if (! is_dir(dirname($test))) {
+            mkdir(dirname($test), 0755, true);
+        }
+
+        file_put_contents($test, $this->testClass($test, $testNamespace, "{$class}Test", [], <<<TEXT
+            Tests for {$class}'s routes. Send requests and assert on the
+            responses; every response is also checked against the OpenAPI
+            document. \$this->url() finds a route by name, with its prefixes.
+            TEXT, <<<PHP
+                public function test_index_answers_with_a_list(): void
+                {
+                    \$this->get(\$this->url('$route'))->assertOk()->assertJsonCount(0);
+                }
+            PHP));
+
+        $this->info("Test [$test] created successfully.");
 
         return self::SUCCESS;
     }

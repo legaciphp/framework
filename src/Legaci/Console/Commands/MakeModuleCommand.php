@@ -7,6 +7,8 @@ use Legaci\Modules\Modules;
 
 class MakeModuleCommand extends Command
 {
+    use ScaffoldsTests;
+
     protected string $signature = 'make:module {name : The domain and module, such as Commerce/Billing}';
 
     protected string $description = 'Create a module in a domain in domains/, add its namespace to composer.json, and reload the autoloader';
@@ -65,7 +67,7 @@ class MakeModuleCommand extends Command
 
             PHP);
 
-        file_put_contents("$root/tests/{$name}Test.php", $this->exampleTest($name, $prefix));
+        file_put_contents($test = "$root/tests/{$name}Test.php", $this->exampleTest($test, $name, $prefix));
 
         $this->addToAutoload($domain, $name);
 
@@ -80,59 +82,25 @@ class MakeModuleCommand extends Command
     }
 
     /**
-     * A first test for the module, on the app's Tests\TestCase when it has
-     * one, as the starter does, or else on MakesRequests directly.
+     * A first test for the module, which shows how to test its routes.
      */
-    protected function exampleTest(string $name, string $prefix): string
+    protected function exampleTest(string $path, string $name, string $prefix): string
     {
-        $uses = ["$name\\{$name}Module", 'Legaci\\Modules\\Modules'];
-        $setup = '';
+        return $this->testClass($path, "$name\\Tests", "{$name}Test", ["$name\\{$name}Module", 'Legaci\\Modules\\Modules'], <<<TEXT
+            Tests for the $name module. Send requests to its routes and assert on
+            the responses; every response is also checked against the OpenAPI
+            document. For example, once it serves items:
 
-        if (is_file($this->app->basePath('tests/TestCase.php'))) {
-            $uses[] = 'Tests\\TestCase';
-        } else {
-            array_push($uses, 'Legaci\\Core\\Application', 'Legaci\\Testing\\MakesRequests', 'PHPUnit\\Framework\\TestCase');
-            $setup = <<<'PHP'
-                    use MakesRequests;
-
-                    protected function createApplication(): Application
-                    {
-                        return require __DIR__.'/../../../../bootstrap/app.php';
-                    }
-
-
-                PHP;
-        }
-
-        sort($uses);
-        $imports = implode("\n", array_map(fn (string $class) => "use $class;", $uses));
-
-        return <<<PHP
-            <?php
-
-            namespace $name\\Tests;
-
-            $imports
-
-            /**
-             * Tests for the $name module. Send requests to its routes and assert on
-             * the responses; every response is also checked against the OpenAPI
-             * document. For example, once it serves items:
-             *
-             *     \$this->actingAs(1)->get('$prefix/items', ['page' => 2])->assertOk()->assertJsonPath('meta.current_page', 2);
-             *     \$this->actingAs(1)->post('$prefix/items', ['name' => ''])->assertInvalid(['name']);
-             */
-            class {$name}Test extends TestCase
-            {
-            {$setup}    public function test_the_module_is_loaded(): void
+                \$this->actingAs(1)->get('$prefix/items', ['page' => 2])->assertOk()->assertJsonPath('meta.current_page', 2);
+                \$this->actingAs(1)->post('$prefix/items', ['name' => ''])->assertInvalid(['name']);
+            TEXT, <<<PHP
+                public function test_the_module_is_loaded(): void
                 {
                     \$this->app()->bootstrap();
 
                     \$this->assertInstanceOf({$name}Module::class, \$this->app()->make(Modules::class)->get('$name'));
                 }
-            }
-
-            PHP;
+            PHP);
     }
 
     /**

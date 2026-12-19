@@ -54,6 +54,17 @@ trait MakesRequests
     }
 
     /**
+     * The URL of a named route, with its domain's and module's prefixes and
+     * host, so a test keeps working when they change: $this->get($this->url('invoices.show', ['id' => 7])).
+     */
+    protected function url(string $name, array $parameters = []): string
+    {
+        $this->app()->bootstrap();
+
+        return $this->app()->make(Router::class)->url($name, $parameters);
+    }
+
+    /**
      * Send these headers with every later request in this test.
      *
      * @param  array<string, string>  $headers

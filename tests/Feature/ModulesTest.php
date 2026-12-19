@@ -177,6 +177,31 @@ class ModulesTest extends TestCase
         $this->assertStringNotContainsString('MakesRequests', $onAppTestCase);
     }
 
+    public function test_a_new_controller_comes_with_a_test_that_finds_its_route_by_name(): void
+    {
+        $base = sys_get_temp_dir().'/legaci-make-'.bin2hex(random_bytes(4));
+        mkdir($base, 0777, true);
+        $console = Application::configure($base)->create()->make(\Legaci\Console\Kernel::class);
+
+        $this->assertSame(0, $console->call('make:controller', ['name' => 'Audits/Deep/AuditLogController']), $console->output());
+        $this->assertStringContainsString("#[Get('/audit-log', name: 'audit-log.index')]", file_get_contents("$base/app/Audits/Deep/AuditLogController.php"));
+
+        $file = "$base/tests/Feature/Audits/Deep/AuditLogControllerTest.php";
+        exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($file), $lint, $status);
+        $this->assertSame(0, $status, implode("\n", $lint));
+
+        $test = file_get_contents($file);
+        $this->assertStringContainsString("namespace Tests\\Feature\\Audits\\Deep;", $test);
+        $this->assertStringContainsString("return require __DIR__.'/../../../../bootstrap/app.php';", $test);
+        $this->assertStringContainsString("\$this->get(\$this->url('audit-log.index'))->assertOk()", $test);
+
+        // A second run leaves the existing test alone.
+        file_put_contents($file, '<?php // edited');
+        unlink("$base/app/Audits/Deep/AuditLogController.php");
+        $this->assertSame(0, $console->call('make:controller', ['name' => 'Audits/Deep/AuditLogController']));
+        $this->assertSame('<?php // edited', file_get_contents($file));
+    }
+
     public function test_an_unloadable_module_says_whether_to_map_it_or_dump_the_autoloader(): void
     {
         $base = sys_get_temp_dir().'/legaci-ghost-'.bin2hex(random_bytes(4));

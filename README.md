@@ -254,7 +254,7 @@ final class PublishingModule extends Module
 
 Events let a module react to another without depending on it, across domains too. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
 
-`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain, with a first test in `tests/BillingTest.php` on your `Tests\TestCase` (or on `MakesRequests` when the app has none), and adds its namespaces to `composer.json`. `make:controller Billing/Invoices/InvoiceController` and `make:migration create_invoices --module=Billing` put files inside it, and `migrate --module=Billing` runs only its migrations.
+`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain, with a first test in `tests/BillingTest.php` on your `Tests\TestCase` (or on `MakesRequests` when the app has none), and adds its namespaces to `composer.json`. `make:controller Billing/Invoices/InvoiceController` adds a controller with a named route and a test for it in `tests/Invoices/InvoiceControllerTest.php`, `make:migration create_invoices --module=Billing` adds a migration, and `migrate --module=Billing` runs only its migrations.
 
 ## Database
 
@@ -390,7 +390,7 @@ class UserTest extends TestCase
 }
 ```
 
-`get($uri, $query)`, `post()`, `put()`, `patch()`, and `delete()` send requests, and `$this->app()` is the app they go to, for running migrations or inserting rows first. `actingAs($userId)` signs in with a real database token or JWT, so requests go through the same `auth` middleware as in production; with JWTs, `actingAs($id, ['role' => 'admin'])` adds claims. `withToken()` and `withHeaders()` set headers for the rest of the test.
+`get($uri, $query)`, `post()`, `put()`, `patch()`, and `delete()` send requests, and `$this->app()` is the app they go to, for running migrations or inserting rows first. `actingAs($userId)` signs in with a real database token or JWT, so requests go through the same `auth` middleware as in production; with JWTs, `actingAs($id, ['role' => 'admin'])` adds claims. `withToken()` and `withHeaders()` set headers for the rest of the test, and `$this->url('invoices.show', ['id' => 7])` finds a named route's URL with its domain's and module's prefixes and host, so tests keep working when those change.
 
 Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnauthorized()`, `assertForbidden()`, `assertNotFound()`, `assertStatus()`, `assertInvalid()`, `assertJson($subset)`, `assertJsonPath()`, `assertJsonCount()`, and `assertHeader()`, and `json('data.0.name')` reads the body. A failed assertion prints the request and the response body, so a surprise 422 or 500 shows why. Every request goes to the same app, which forgets each request's state afterwards, as a worker does.
 
