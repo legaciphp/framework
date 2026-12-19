@@ -545,6 +545,31 @@ Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage
 ],
 ```
 
+## Queues
+
+Push slow work, such as sending email or calling another API, onto a queue, and answer the request at once. A job is any serializable class with a `handle()` method, whose dependencies are injected when it runs:
+
+```php
+#[Tries(3, backoff: [10, 60])]
+final class SendWelcomeEmail
+{
+    public function __construct(public int $userId) {}
+
+    public function handle(Mailer $mailer, Connection $db): void { /* ... */ }
+
+    public function failed(Throwable $e): void { /* optional: after the last try */ }
+}
+
+$queue->push(new SendWelcomeEmail($user->id));
+$queue->push(new SendReminder($id), delay: 3600, queue: 'mail');
+```
+
+`php legaci queue:work` runs jobs until it's stopped. Run it under a process manager such as systemd or supervisord, as many copies as you like. `--queue=high,default` checks queues in that order before each job, and `--max-jobs`, `--max-time`, and `--memory` make it exit so the manager starts a fresh one. On SIGTERM it finishes the running job, then stops. A worker keeps the app in memory, as worker mode does, and clears each job's state afterwards, so a job can't leak a signed-in user or changed config into the next.
+
+A job runs once unless `#[Tries]` allows more, waiting its `backoff` seconds before each retry. A job that fails for good moves to the `failed_jobs` table, and its `failed()` method runs. `php legaci queue:failed` lists them, and `queue:retry 4 7` or `queue:retry all` queues them again.
+
+The `database` connection keeps jobs in a `jobs` table, which the starter's migration creates, so every server shares one queue with no other service to run. A job pushed inside a transaction appears only when the transaction commits. Each job is claimed by one worker. If its worker dies, the job runs again after `queue.retry_after` seconds (90 by default), so keep jobs shorter than that, and make them safe to run twice. Jobs are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. The `sync` connection runs each job at once, inside the request, which suits development. In tests, run what a request queued with `$this->command('queue:work', ['--stop-when-empty' => true])`.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
@@ -629,7 +654,7 @@ class SendReport extends Command
 }
 ```
 
-Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `migrate:rollback`, `db:seed`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
+Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `migrate:rollback`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
 
 ## Tests
 

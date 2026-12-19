@@ -8,6 +8,9 @@ use Legaci\Console\Commands\MakeModuleCommand;
 use Legaci\Console\Commands\MigrateCommand;
 use Legaci\Console\Commands\DbSeedCommand;
 use Legaci\Console\Commands\MigrateRollbackCommand;
+use Legaci\Console\Commands\QueueFailedCommand;
+use Legaci\Console\Commands\QueueRetryCommand;
+use Legaci\Console\Commands\QueueWorkCommand;
 use Legaci\Console\Commands\ModulesCheckCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\OptimizeClearCommand;
@@ -55,6 +58,9 @@ class Kernel
         MigrateCommand::class,
         MigrateRollbackCommand::class,
         DbSeedCommand::class,
+        QueueWorkCommand::class,
+        QueueFailedCommand::class,
+        QueueRetryCommand::class,
         MakeMigrationCommand::class,
         TokenCreateCommand::class,
         MakeModuleCommand::class,
