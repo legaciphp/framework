@@ -80,8 +80,8 @@ class Auth
         }
 
         $class = $this->config->get('auth.user') ?? throw new LogicException('Set the user class in config/auth.php under [user] to load users.');
-        $table = str_replace('"', '""', $this->config->get('auth.table', 'users'));
+        $table = $this->db->quote((string) $this->config->get('auth.table', 'users'));
 
-        return $this->user ??= $this->db->fetchOne($class, "select * from \"$table\" where id = ?", [$this->id]);
+        return $this->user ??= $this->db->fetchOne($class, "select * from $table where id = ?", [$this->id]);
     }
 }

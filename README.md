@@ -350,7 +350,7 @@ $db->table('notes')->where('id', $id)->update(['title' => $input->title]);
 
 `where()` takes a value, or an operator such as `>`, `like`, or `!=` and a value, and conditions join with `and`; `whereRaw('lower(email) = ?', [$email])` adds one in SQL. A query reads with `get()`, `first()`, `fetch(Note::class)`, `fetchOne()`, `page()`, `value('title')`, `count()`, or `exists()`, takes `select()`, `limit()`, and `offset()`, and writes with `insert()`, `update()`, and `delete()`. Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL.
 
-`config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql`, or `pgsql`. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
+`config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql` (MySQL or MariaDB), or `pgsql`. The test suite runs the query builder, pages, transactions, migrations, tokens, the cache, and the queue on all three. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
 
 ### Pagination
 
@@ -379,6 +379,8 @@ drop table notes;
 ```
 
 `php legaci migrate:rollback` undoes the last `migrate` run, newest file first, and `--step=3` undoes the last three. It checks every file first and changes nothing if one has no `-- down` section. Each file runs in a transaction, but MySQL commits table changes as it goes, so keep one change per file there.
+
+When SQL differs between databases, such as `autoincrement` against `auto_increment` or `generated always as identity`, add a file per driver next to the shared name: `create_notes.pgsql.sql`, `create_notes.mysql.sql`, and `create_notes.sqlite.sql`. On each database, the file for its driver replaces `create_notes.sql`, and the migration is recorded once under the shared name. `migrate` stops before running anything if a migration has files only for other databases. The starter's migrations have MySQL and Postgres files next to their SQLite ones.
 
 Seeders fill a development database. A module lists them, and `php legaci db:seed` runs each one's `run()`, with its dependencies injected, in a transaction:
 
@@ -699,5 +701,13 @@ Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:m
 ## Tests
 
 ```bash
+composer test
+```
+
+The database tests run on SQLite by default. To run them on MySQL and Postgres too, point these at empty databases the tests may write to:
+
+```bash
+LEGACI_TEST_MYSQL=mysql://legaci:legaci@127.0.0.1:3306/legaci_test \
+LEGACI_TEST_PGSQL=pgsql://legaci:legaci@127.0.0.1:5432/legaci_test \
 composer test
 ```

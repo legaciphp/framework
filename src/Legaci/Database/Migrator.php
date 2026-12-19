@@ -14,6 +14,10 @@ use Throwable;
  * A line reading "-- down" splits a file: the SQL above it migrates, and
  * the SQL below it undoes that, for rollback(). Each run() is one batch,
  * and rollback() undoes whole batches, newest file first.
+ *
+ * SQL that differs between databases, such as an auto-increment key, goes
+ * in a file for each: create_notes.pgsql.sql or create_notes.mysql.sql
+ * replaces create_notes.sql on that driver. All of them are one migration.
  */
 class Migrator
 {
@@ -103,16 +107,27 @@ class Migrator
     }
 
     /**
-     * @return array<string, string> Every migration file by name, in name order
+     * @return array<string, string> Every migration's file for this driver, by name, in name order
      */
     protected function files(): array
     {
         $files = [];
+        $driverOnly = [];
 
         foreach ($this->directories as $directory) {
             foreach (glob(rtrim($directory, '\/').'/*.sql') ?: [] as $file) {
-                $files[basename($file, '.sql')] = $file;
+                $name = basename($file, '.sql');
+
+                if (preg_match('/^(.+)\.(sqlite|mysql|pgsql)$/', $name, $match)) {
+                    $match[2] === $this->db->driver() ? $files[$match[1]] = $file : $driverOnly[$match[1]] = true;
+                } elseif (! isset($files[$name]) || ! str_ends_with($files[$name], ".{$this->db->driver()}.sql")) {
+                    $files[$name] = $file;
+                }
             }
+        }
+
+        foreach (array_diff_key($driverOnly, $files) as $name => $_) {
+            throw new LogicException("Migration [$name] has files only for other databases; add $name.{$this->db->driver()}.sql or $name.sql.");
         }
 
         ksort($files, SORT_STRING);

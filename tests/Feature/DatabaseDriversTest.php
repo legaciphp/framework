@@ -1,0 +1,238 @@
+<?php
+
+namespace Tests\Feature;
+
+use Legaci\Auth\Auth;
+use Legaci\Auth\Tokens;
+use Legaci\Cache\DatabaseStore;
+use Legaci\Config\Repository;
+use Legaci\Core\Application;
+use Legaci\Database\Connection;
+use Legaci\Database\Migrator;
+use Legaci\Queue\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class DriverNote
+{
+    public function __construct(public int $id, public string $title, public bool $pinned, public NoteStatus $status, public \DateTimeImmutable $createdAt, public array $tags)
+    {
+    }
+}
+
+final class DriverUser
+{
+    public function __construct(public int $id, public string $name)
+    {
+    }
+}
+
+/**
+ * Runs the framework's own SQL on every database it supports: SQLite
+ * always, and MySQL or Postgres when LEGACI_TEST_MYSQL or LEGACI_TEST_PGSQL
+ * holds a URL such as mysql://legaci:secret@127.0.0.1:3306/legaci_test.
+ * Each test drops and creates the tables it uses.
+ */
+class DatabaseDriversTest extends TestCase
+{
+    public static function drivers(): array
+    {
+        return ['sqlite' => ['sqlite'], 'mysql' => ['mysql'], 'pgsql' => ['pgsql']];
+    }
+
+    private function connect(string $driver): Connection
+    {
+        if ($driver === 'sqlite') {
+            return new Connection(['driver' => 'sqlite', 'database' => ':memory:']);
+        }
+
+        $url = getenv('LEGACI_TEST_'.strtoupper($driver));
+
+        if (! $url) {
+            $this->markTestSkipped('Set LEGACI_TEST_'.strtoupper($driver)." to a $driver:// URL to test it.");
+        }
+
+        $parts = parse_url($url);
+
+        return new Connection([
+            'driver' => $driver,
+            'host' => $parts['host'] ?? '127.0.0.1',
+            'port' => $parts['port'] ?? null,
+            'database' => ltrim($parts['path'] ?? '', '/'),
+            'username' => urldecode($parts['user'] ?? ''),
+            'password' => urldecode($parts['pass'] ?? ''),
+        ] + ($driver === 'mysql' ? [] : []));
+    }
+
+    /**
+     * Drop and create tables; "{id}" stands for an auto-increment key.
+     */
+    private function tables(Connection $db, array $tables): void
+    {
+        $id = match ($db->driver()) {
+            'mysql' => 'bigint primary key auto_increment',
+            'pgsql' => 'bigserial primary key',
+            default => 'integer primary key autoincrement',
+        };
+
+        foreach (array_reverse(array_keys($tables)) as $table) {
+            $db->pdo()->exec("drop table if exists $table");
+        }
+
+        foreach ($tables as $table => $columns) {
+            $db->pdo()->exec("create table $table (".str_replace('{id}', $id, $columns).')');
+        }
+    }
+
+    #[DataProvider('drivers')]
+    public function test_rows_map_to_typed_objects_and_pages_and_transactions_work(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, ['driver_notes' => 'id {id}, title varchar(255) not null, pinned boolean not null, status varchar(10) not null, created_at varchar(32) not null, tags text not null']);
+
+        $ids = [];
+        foreach (range(1, 5) as $n) {
+            $ids[] = $db->insert('driver_notes', ['title' => "Note $n", 'pinned' => $n % 2 === 1, 'status' => (string) ($n % 2 + 1), 'created_at' => "2026-12-0$n 09:30:00", 'tags' => json_encode(["t$n"])]);
+        }
+
+        $this->assertSame(['1', '2', '3', '4', '5'], $ids, 'insert() returns each new ID.');
+
+        $note = $db->fetchOne(DriverNote::class, 'select * from driver_notes where id = ?', [2]);
+        $this->assertEquals(new DriverNote(2, 'Note 2', false, NoteStatus::Draft, new \DateTimeImmutable('2026-12-02 09:30:00'), ['t2']), $note);
+
+        $page = $db->fetchPage(DriverNote::class, 'select * from driver_notes where pinned = ? order by id desc', [true], 2, 2);
+        $this->assertSame([[1], 3, 2], [array_map(fn (DriverNote $n) => $n->id, $page->data), $page->meta->total, $page->meta->lastPage]);
+
+        try {
+            $db->transaction(function (Connection $db) {
+                $db->transaction(fn (Connection $db) => $db->insert('driver_notes', ['title' => 'inner', 'pinned' => false, 'status' => '1', 'created_at' => '2026-12-09', 'tags' => '[]']));
+                throw new \RuntimeException('Undo both.');
+            });
+        } catch (\RuntimeException) {
+        }
+        $this->assertSame(5, (int) $db->scalar('select count(*) from driver_notes'), 'An inner transaction joins the outer one and rolls back with it.');
+
+        // The query builder: quoted names, in, null, an offset without a limit, update, delete.
+        $notes = fn () => $db->table('driver_notes');
+        $this->assertSame([3, 4, 5], array_map('intval', array_column($notes()->select('id')->orderBy('id')->offset(2)->get(), 'id')));
+        $this->assertSame([2, 4], array_map('intval', array_column($notes()->where('pinned', false)->where('status', ['1', '2'])->orderBy('id')->get(), 'id')));
+        $this->assertSame(0, $notes()->where('title', null)->count());
+        $this->assertSame(2, $notes()->where('id', '>', 3)->update(['title' => 'Late']));
+        $this->assertSame('Late', $notes()->where('id', 5)->value('title'));
+        $this->assertSame(1, $notes()->where('id', 5)->delete());
+        $this->assertTrue($notes()->where('driver_notes.id', 4)->exists());
+    }
+
+    #[DataProvider('drivers')]
+    public function test_the_database_cache_stores_values_and_counts_hits_in_windows(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, ['driver_cache' => 'name varchar(255) primary key, value text not null, expires_at bigint']);
+        $store = new DatabaseStore($db, 'driver_cache');
+
+        $store->put('rates', ['eur' => 1.17], 60);
+        $store->put('rates', ['eur' => 1.18], 60);
+        $store->put('stale', 'old', -1);
+        $this->assertSame([['eur' => 1.18], null], [$store->get('rates'), $store->get('stale')]);
+        $store->forget('rates');
+        $this->assertNull($store->get('rates'));
+
+        $this->assertSame([1, 2, 3], [$store->increment('hits', 60), $store->increment('hits', 60), $store->increment('hits', 60)]);
+        // A window that ended starts again at 1.
+        $db->execute('update driver_cache set expires_at = ? where name = ?', [time() - 1, 'hits']);
+        $this->assertSame([1, 2], [$store->increment('hits', 60), $store->increment('hits', 60)]);
+    }
+
+    #[DataProvider('drivers')]
+    public function test_the_database_queue_claims_releases_fails_and_retries_jobs(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, [
+            'driver_jobs' => 'id {id}, queue varchar(255) not null, payload text not null, attempts integer not null default 0, available_at bigint not null, reserved_at bigint, created_at bigint not null',
+            'driver_failed_jobs' => 'id {id}, queue varchar(255) not null, payload text not null, exception text not null, failed_at varchar(32) not null',
+        ]);
+        $queue = new Queue(new Application(sys_get_temp_dir().'/legaci-drivers'), $db, ['table' => 'driver_jobs', 'failed_table' => 'driver_failed_jobs', 'retry_after' => 60]);
+
+        $first = (int) $queue->push(new RecordNote('a'));
+        $queue->push(new RecordNote('b'));
+        $queue->push(new RecordNote('later'), delay: 60);
+
+        $claimed = $queue->reserve('default');
+        $this->assertSame([$first, 1], [$claimed['id'], $claimed['attempts']]);
+        $this->assertSame('b', unserialize($queue->reserve('default')['payload'])->note, 'A second worker gets the next job.');
+        $this->assertNull($queue->reserve('default'), 'The delayed job waits.');
+
+        $queue->release($first, 0);
+        $this->assertSame([$first, 2], [($again = $queue->reserve('default'))['id'], $again['attempts']]);
+
+        $queue->fail($again, new \RuntimeException('Card declined.'));
+        $this->assertSame(['Card declined.'], array_map(fn (array $row) => explode("\n", explode(': ', $row['exception'], 2)[1])[0], $queue->failed()));
+        $this->assertSame(1, $queue->retry());
+        $this->assertSame([], $queue->failed());
+        $this->assertSame(3, (int) $db->scalar('select count(*) from driver_jobs'));
+    }
+
+    #[DataProvider('drivers')]
+    public function test_migrations_run_in_batches_and_roll_back(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $dir = sys_get_temp_dir().'/legaci-driver-migrations-'.bin2hex(random_bytes(4));
+        mkdir($dir);
+        $this->tables($db, ['migrations' => "name varchar(255) primary key, ran_at varchar(32) not null"]);
+        $db->pdo()->exec('drop table if exists driver_tags');
+        // A migrations table from before batches, which run() upgrades.
+        $db->insert('migrations', ['name' => '2026_01_01_000000_old', 'ran_at' => '2026-01-01']);
+
+        file_put_contents("$dir/2026_12_17_000001_create_driver_tags.sql", "create table driver_tags (name varchar(255) not null);\n-- down\ndrop table driver_tags;");
+        file_put_contents("$dir/2026_12_17_000002_add_color.sql", "alter table driver_tags add column color varchar(20);\n-- down\nalter table driver_tags drop column color;");
+        // This driver's own file replaces the shared one; other drivers' files are ignored.
+        file_put_contents("$dir/2026_12_17_000001_create_driver_tags.$driver.sql", "create table driver_tags (name varchar(255) not null, driver varchar(10) default '$driver');\n-- down\ndrop table driver_tags;");
+        file_put_contents("$dir/2026_12_17_000001_create_driver_tags.".($driver === 'mysql' ? 'pgsql' : 'mysql').'.sql', 'this is not SQL;');
+        $migrator = new Migrator($db, [$dir]);
+
+        $this->assertSame(['2026_12_17_000001_create_driver_tags', '2026_12_17_000002_add_color'], $migrator->run());
+        $db->insert('driver_tags', ['name' => 'red', 'color' => '#f00']);
+        $this->assertSame($driver, $db->scalar('select driver from driver_tags'));
+        $this->assertSame(['2026_12_17_000002_add_color', '2026_12_17_000001_create_driver_tags'], $migrator->rollback());
+        $this->assertSame(['2026_01_01_000000_old'], array_column($db->select('select name from migrations'), 'name'));
+        $this->assertSame(['2026_12_17_000001_create_driver_tags', '2026_12_17_000002_add_color'], $migrator->run(), 'Rolled back, they run again.');
+
+        // A migration with files only for other databases can't run here.
+        file_put_contents("$dir/2026_12_17_000003_add_index.".($driver === 'mysql' ? 'pgsql' : 'mysql').'.sql', 'create index tags_name on driver_tags (name);');
+        try {
+            $migrator->run();
+            $this->fail('Ran without a file for this database.');
+        } catch (\LogicException $e) {
+            $this->assertSame("Migration [2026_12_17_000003_add_index] has files only for other databases; add 2026_12_17_000003_add_index.$driver.sql or 2026_12_17_000003_add_index.sql.", $e->getMessage());
+        }
+
+        array_map('unlink', glob("$dir/*"));
+        rmdir($dir);
+        $db->pdo()->exec('drop table driver_tags');
+        $db->pdo()->exec('drop table migrations');
+    }
+
+    #[DataProvider('drivers')]
+    public function test_tokens_sign_users_in_and_auth_loads_them(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, [
+            'driver_users' => 'id {id}, name varchar(255) not null',
+            'api_tokens' => 'id {id}, user_id bigint not null, name varchar(255) not null, hash char(64) not null unique, created_at varchar(32) not null, last_used_at varchar(32)',
+        ]);
+        $id = $db->insert('driver_users', ['name' => 'Ada']);
+        $tokens = new Tokens($db);
+        $token = $tokens->issue($id);
+
+        $this->assertSame((int) $id, (int) $tokens->userId($token));
+        $this->assertNotNull($db->scalar('select last_used_at from api_tokens'));
+
+        $auth = new Auth($db, new Repository(['auth' => ['user' => DriverUser::class, 'table' => 'driver_users']]));
+        $auth->login($tokens->verify($token));
+        $this->assertEquals(new DriverUser((int) $id, 'Ada'), $auth->user());
+
+        $this->assertTrue($tokens->revoke($token));
+        $this->assertNull($tokens->userId($token));
+        $db->pdo()->exec('drop table api_tokens');
+    }
+}

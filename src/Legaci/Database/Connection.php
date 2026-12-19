@@ -143,7 +143,8 @@ class Connection implements Resettable
     }
 
     /**
-     * Insert one row and return its generated ID.
+     * Insert one row and return its generated ID: its "id" column on
+     * Postgres, or the auto-increment value elsewhere.
      *
      * @param  array<string, mixed>  $values  Column names to values
      */
@@ -151,8 +152,15 @@ class Connection implements Resettable
     {
         $columns = implode(', ', array_map($this->quote(...), array_keys($values)));
         $placeholders = implode(', ', array_fill(0, count($values), '?'));
+        $sql = "insert into {$this->quote($table)} ($columns) values ($placeholders)";
 
-        $this->run("insert into {$this->quote($table)} ($columns) values ($placeholders)", array_values($values));
+        // Postgres's lastval() fails on a table without a sequence, and the
+        // failure aborts the transaction around it, so read the row back instead.
+        if ($this->driver() === 'pgsql') {
+            return (string) ($this->run("$sql returning *", array_values($values))->fetch(PDO::FETCH_ASSOC)['id'] ?? '');
+        }
+
+        $this->run($sql, array_values($values));
 
         return $this->pdo()->lastInsertId();
     }
@@ -182,7 +190,9 @@ class Connection implements Resettable
             throw $e;
         }
 
-        if (--$this->transactions === 0) {
+        // MySQL commits table changes such as "create table" at once, which
+        // ends the transaction early; there is nothing left to commit then.
+        if (--$this->transactions === 0 && $this->pdo()->inTransaction()) {
             $this->pdo()->commit();
         }
 
@@ -266,7 +276,8 @@ class Connection implements Resettable
 
         $pdo = new PDO($dsn, $config['username'] ?? null, $config['password'] ?? null, $options);
 
-        foreach ($config['pragmas'] ?? [] as $pragma => $value) {
+        // Pragmas are SQLite's; a config that switches drivers can keep them.
+        foreach ($config['driver'] === 'sqlite' ? $config['pragmas'] ?? [] : [] as $pragma => $value) {
             $pdo->exec("pragma $pragma = $value");
         }
 
