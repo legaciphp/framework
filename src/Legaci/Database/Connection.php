@@ -5,6 +5,7 @@ namespace Legaci\Database;
 use Closure;
 use InvalidArgumentException;
 use Legaci\Container\Resettable;
+use Legaci\Pagination\Page;
 use PDO;
 use Throwable;
 
@@ -96,6 +97,40 @@ class Connection implements Resettable
         $row = $this->selectOne($sql, $bindings);
 
         return $row === null ? null : $this->mapper->map($class, $row);
+    }
+
+    /**
+     * Page $page, of $perPage rows, of a select's results, with the total
+     * counted by the same query. Give the query an "order by" so pages don't
+     * overlap; Page::map() turns rows into anything else.
+     *
+     * @return Page<array<string, mixed>>
+     */
+    public function selectPage(string $sql, array $bindings, int $page, int $perPage): Page
+    {
+        $total = (int) $this->scalar("select count(*) from ($sql) as legaci_page", $bindings);
+        $offset = ($page - 1) * $perPage;
+
+        // Inlined as integers, so they work with named and positional bindings alike.
+        $rows = $offset >= $total ? [] : $this->select(
+            "$sql limit ".(int) $perPage.' offset '.(int) $offset,
+            $bindings,
+        );
+
+        return Page::of($rows, $total, $page, $perPage);
+    }
+
+    /**
+     * Like selectPage(), with rows as objects of $class, as fetch() builds them.
+     *
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @return Page<T>
+     */
+    public function fetchPage(string $class, string $sql, array $bindings, int $page, int $perPage): Page
+    {
+        return $this->selectPage($sql, $bindings, $page, $perPage)->map(fn (array $row) => $this->mapper->map($class, $row));
     }
 
     /**

@@ -6,10 +6,13 @@ use BackedEnum;
 use DateTimeInterface;
 use JsonSerializable;
 use Legaci\Auth\Authenticate;
+use Legaci\Auth\Authorize;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Modules\Modules;
+use Legaci\Pagination\Page;
+use Legaci\Pagination\PageMeta;
 use Legaci\Routing\Route;
 use Legaci\Routing\Router;
 use Legaci\Validation\Rules\Email;
@@ -170,10 +173,25 @@ final class Generator
             $responses['422'] = $this->errorResponse('The given data was invalid.', 'ValidationErrorResponse');
         }
 
-        if (in_array(Authenticate::class, $this->router->gatherMiddleware($route), true)) {
+        $middleware = $this->router->gatherMiddleware($route);
+
+        if (in_array(Authenticate::class, $middleware, true)) {
             $this->usesBearerAuth = true;
             $operation['security'] = [['bearerAuth' => []]];
             $responses['401'] = $this->errorResponse('The bearer token is missing or invalid.', 'ErrorResponse');
+        }
+
+        $abilities = array_map(
+            fn (string $item) => substr($item, strlen(Authorize::class) + 1),
+            array_filter($middleware, fn (string $item) => str_starts_with($item, Authorize::class.':')),
+        );
+
+        if ($abilities !== []) {
+            // The Gate answers 401 for guests, with or without the auth middleware.
+            $responses['401'] ??= $this->errorResponse('The request is not authenticated.', 'ErrorResponse');
+            $responses['403'] = $this->errorResponse(count($abilities) === 1
+                ? 'The user lacks the '.reset($abilities).' ability.'
+                : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'ErrorResponse');
         }
 
         if ($parameters !== []) {
@@ -258,8 +276,11 @@ final class Generator
         }
 
         $status = $route->getStatus() ?? 200;
+        $items = ($function->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type;
         $content = match (true) {
             $name !== null && isset(self::SCALARS[$name]) => ['text/plain' => ['schema' => ['type' => self::SCALARS[$name]]]],
+            $name === Page::class => ['application/json' => ['schema' => $this->pageRef($items)]],
+            $name === 'array' && $items !== null => ['application/json' => ['schema' => ['type' => 'array', 'items' => $this->itemSchema($items)]]],
             $name !== null && (class_exists($name) || interface_exists($name)) => ['application/json' => ['schema' => $this->ref($name)]],
             default => ['application/json' => ['schema' => new stdClass()]],
         };
@@ -417,7 +438,47 @@ final class Generator
             return ['type' => ['array', 'object']];
         }
 
-        return ['type' => 'array', 'items' => isset(self::SCALARS[$list->type]) ? ['type' => self::SCALARS[$list->type]] : $this->ref($list->type)];
+        return ['type' => 'array', 'items' => $this->itemSchema($list->type)];
+    }
+
+    /**
+     * The schema of one #[ListOf] item: a scalar type name or a class.
+     */
+    private function itemSchema(string $type): array
+    {
+        return isset(self::SCALARS[$type]) ? ['type' => self::SCALARS[$type]] : $this->ref($type);
+    }
+
+    /**
+     * A Page of $items, as its own component named after them, such as
+     * "ContactRowPage", so each kind of page gets a precise type.
+     */
+    private function pageRef(?string $items): array
+    {
+        $key = "\0Page<$items>";
+
+        if (! isset($this->schemaNames[$key])) {
+            $short = match (true) {
+                $items === null => '',
+                isset(self::SCALARS[$items]) => ucfirst($items),
+                default => (new ReflectionClass($items))->getShortName(),
+            };
+            $name = in_array("{$short}Page", $this->schemaNames, true) ? str_replace('\\', '.', (string) $items).'Page' : "{$short}Page";
+            $this->schemaNames[$key] = $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
+
+            $data = $this->names->for(new ReflectionProperty(Page::class, 'data'));
+            $meta = $this->names->for(new ReflectionProperty(Page::class, 'meta'));
+            $this->schemas[$name] = [
+                'type' => 'object',
+                'properties' => [
+                    $data => ['type' => 'array', 'items' => $items === null ? new stdClass() : $this->itemSchema($items)],
+                    $meta => $this->ref(PageMeta::class),
+                ],
+                'required' => [$data, $meta],
+            ];
+        }
+
+        return ['$ref' => "#/components/schemas/{$this->schemaNames[$key]}"];
     }
 
     /**

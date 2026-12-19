@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use DateTimeImmutable;
 use Legaci\Database\Connection;
 use Legaci\Database\Migrator;
+use Legaci\Pagination\PageMeta;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -55,6 +56,31 @@ class DatabaseTest extends TestCase
         $this->assertNull($note->summary, 'A nullable parameter with no column is null.');
         $this->assertSame('api', $note->source, 'A parameter with a default and no column keeps its default.');
         $this->assertNull($this->db->fetchOne(NoteRow::class, 'select * from notes where id = ?', [999]));
+    }
+
+    public function test_a_page_counts_every_matching_row_and_holds_only_its_slice(): void
+    {
+        // Seven notes, five pinned: the page counts only rows the query matches.
+        foreach (range(1, 7) as $n) {
+            $this->db->insert('notes', ['note_title' => "Note $n", 'is_pinned' => (int) ($n <= 5), 'status' => '1', 'created_at' => '2026-12-17', 'tags' => '[]']);
+        }
+
+        $sql = 'select * from notes where is_pinned = :pinned order by id desc';
+        $page = $this->db->fetchPage(NoteRow::class, $sql, ['pinned' => 1], 2, 2);
+
+        $this->assertSame(['Note 3', 'Note 2'], array_map(fn (NoteRow $note) => $note->noteTitle, $page->data));
+        $this->assertEquals(new PageMeta(currentPage: 2, lastPage: 3, perPage: 2, total: 5, from: 3, to: 4), $page->meta);
+
+        $last = $this->db->selectPage($sql, ['pinned' => 1], 3, 2);
+        $this->assertSame(['Note 1'], array_column($last->data, 'note_title'));
+        $this->assertSame([5, 5], [$last->meta->from, $last->meta->to]);
+
+        $beyond = $this->db->selectPage($sql, ['pinned' => 1], 4, 2);
+        $this->assertEquals(new PageMeta(currentPage: 4, lastPage: 3, perPage: 2, total: 5, from: null, to: null), $beyond->meta);
+        $this->assertSame([], $beyond->data);
+
+        $none = $this->db->selectPage('select * from notes where id > ?', [100], 1, 2);
+        $this->assertEquals(new PageMeta(currentPage: 1, lastPage: 1, perPage: 2, total: 0, from: null, to: null), $none->meta);
     }
 
     public function test_a_failure_in_a_nested_transaction_rolls_back_the_outer_one(): void

@@ -11,6 +11,9 @@ class AuthServiceProvider extends ServiceProvider
         // Per request: a worker must never carry one request's user into the next.
         $this->app->scoped(Auth::class);
 
+        // Holds only ability checks; each check reads the current request's user.
+        $this->app->singleton(Gate::class);
+
         // Stateless: one per worker, built on first use from config.
         $this->app->singleton(Jwt::class, function ($app) {
             $config = $app->make('config')->get('auth.jwt', []);

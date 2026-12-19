@@ -2,6 +2,7 @@
 
 namespace Legaci\Modules;
 
+use Legaci\Auth\Gate;
 use Legaci\Core\Application;
 use Legaci\Events\Events;
 use LogicException;
@@ -33,7 +34,7 @@ final class Modules
 
     /**
      * Find every domain and module, register the modules with the app, and
-     * subscribe their listeners.
+     * subscribe their listeners and define their abilities.
      */
     public function load(Application $app): void
     {
@@ -73,12 +74,17 @@ final class Modules
         ksort($this->domains);
 
         $events = $app->make(Events::class);
+        $gate = $app->make(Gate::class);
 
         foreach ($this->modules as $module) {
             foreach ($module->listeners() as $event => $listeners) {
                 foreach ($listeners as $listener) {
                     $events->listen($event, $listener);
                 }
+            }
+
+            foreach ($module->abilities() as $ability => $check) {
+                $gate->define($ability, $check);
             }
         }
     }

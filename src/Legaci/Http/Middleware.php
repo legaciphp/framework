@@ -3,6 +3,7 @@
 namespace Legaci\Http;
 
 use Legaci\Auth\Authenticate;
+use Legaci\Auth\Authorize;
 
 /**
  * The application's middleware configuration, set in bootstrap/app.php with
@@ -18,7 +19,7 @@ class Middleware
     protected array $groups = ['api' => []];
 
     /** @var array<string, string> */
-    protected array $aliases = ['auth' => Authenticate::class];
+    protected array $aliases = ['auth' => Authenticate::class, 'can' => Authorize::class];
 
     public function append(string|array $middleware): static
     {

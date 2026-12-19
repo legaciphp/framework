@@ -5,6 +5,8 @@ namespace Legaci\Routing;
 use Closure;
 use FilesystemIterator;
 use InvalidArgumentException;
+use Legaci\Auth\Authorize;
+use Legaci\Auth\Can;
 use Legaci\Container\Container;
 use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Exceptions\NoMatchingRouteException;
@@ -227,6 +229,9 @@ class Router
         $definitions = [];
 
         foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            // #[Can] abilities run after the route's own middleware, such as auth.
+            $abilities = array_map(fn (ReflectionAttribute $can) => Authorize::class.':'.$can->newInstance()->ability, $method->getAttributes(Can::class));
+
             foreach ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
                 $route = $attribute->newInstance();
                 $definitions[] = [
@@ -234,7 +239,7 @@ class Router
                     'methods' => $route->methods,
                     'uri' => $route->uri,
                     'name' => $route->name,
-                    'middleware' => (array) $route->middleware,
+                    'middleware' => [...(array) $route->middleware, ...$abilities],
                     'where' => $route->where,
                     'status' => $route->status,
                 ];

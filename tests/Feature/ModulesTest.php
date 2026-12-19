@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use Legaci\Auth\Auth;
+use Legaci\Auth\Gate;
 use Legaci\Core\Application;
 use Legaci\Database\Migrator;
 use Legaci\Http\Kernel;
@@ -50,6 +52,16 @@ class ModulesTest extends TestCase
         $this->assertSame(204, $this->send('POST', '/accounts/users/8/rename/grace')[0]);
 
         $this->assertSame([200, ['7:ada', '8:grace']], $this->send('GET', '/content/publishing/renames'));
+    }
+
+    public function test_a_modules_abilities_join_the_gate(): void
+    {
+        $this->app->bootstrap();
+        $this->app->make(Auth::class)->login(1);
+        $gate = $this->app->make(Gate::class);
+
+        $this->assertTrue($gate->allows('posts.publish', ['id' => 3]));
+        $this->assertFalse($gate->allows('posts.publish', ['id' => 13]));
     }
 
     public function test_openapi_tags_operations_with_their_module_and_migrations_include_modules(): void

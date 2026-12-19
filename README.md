@@ -283,6 +283,21 @@ A parameter reads the column with its own name or its snake_case name, converted
 
 `config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql`, or `pgsql`. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
 
+### Pagination
+
+Return a `Legaci\Pagination\Page` and name its item type with `#[ListOf]`. The OpenAPI document and the TypeScript client then get a precise type for each kind of page, such as `NotePage` with `data: Note[]`:
+
+```php
+#[Get('/notes')]
+#[ListOf(Note::class)]
+public function index(NoteFilters $filters, PageInput $page, Connection $db): Page
+{
+    return $db->fetchPage(Note::class, 'select * from notes where user_id = ? order by id desc', [$filters->userId], $page->page, $page->perPage);
+}
+```
+
+`PageInput` reads `?page=2&per_page=25`, 15 per page by default and at most 100, next to the action's own filters. `fetchPage()` and `selectPage()` count the rows the query matches and fetch only the requested page; give the query an `order by` so pages don't overlap. The response holds `data` and `meta` with the current page, last page, items per page, total, and the positions of the first and last items. `Page::of($items, $total, $page, $perPage)` builds a page from anything, and `$page->map(fn ($row) => ...)` turns its items into others. `#[ListOf]` also types an action that returns a plain array.
+
 Migrations are plain SQL files in `database/migrations`, run in file name order. `php legaci make:migration create_notes` creates one, and `php legaci migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing.
 
 ## Authentication
@@ -310,6 +325,73 @@ To accept another kind of token, or to add your own claim rules on top of `Jwt`,
 A failed check throws `Legaci\Auth\AuthenticationException`, rendered as 401. Its `reason` is `missing` (no bearer token), `invalid` (malformed, forged, expired, or unknown), or `claims` (genuine, but with unacceptable claims), so a custom exception handler can word each one.
 
 The OpenAPI document marks routes behind `auth` with bearer security and a 401 response. Pass the token to the TypeScript client with `new Client({ baseUrl, headers: { Authorization: 'Bearer ' + token } })`.
+
+## Authorization
+
+Authentication says who is calling; abilities say what they may do. An ability is a named check that returns `true` to allow. Modules declare theirs next to their event listeners, and routes require them with `#[Can]`:
+
+```php
+final class AccountsModule extends Module
+{
+    protected array $abilities = [
+        'users.delete' => [UserAbilities::class, 'delete'],
+    ];
+}
+
+final class UserAbilities
+{
+    public function delete(User $user, int $id): bool
+    {
+        return $user->owner && $user->id !== $id;
+    }
+}
+
+#[Delete('/users/{id}', middleware: 'auth')]
+#[Can('users.delete')]
+public function destroy(int $id): void
+```
+
+A check receives the signed-in user, matched by type, and the route's parameters by name, and anything else it type-hints from the container, such as `Auth` to read a JWT's claims. A check can also be an invokable class or, through `Gate::define()`, a closure. Ability names are shared across modules, so each must be unique.
+
+A user without the ability gets 403, and a guest gets 401. Repeat `#[Can]` to require several abilities, or put `can:users.delete` in a module's or domain's middleware to guard all its routes. To decide in code, type-hint `Legaci\Auth\Gate` and call `allows('users.delete', ['id' => $id])` or `authorize(...)`, which throws the same errors. The OpenAPI document lists each route's abilities in its 403 response.
+
+The Gate keeps only the checks and reads the user from each request's `Auth`, so a worker never mixes up callers.
+
+## Testing your API
+
+`Legaci\Testing\MakesRequests` sends JSON requests through the app in PHPUnit and returns responses you can assert on:
+
+```php
+use Legaci\Testing\MakesRequests;
+
+class UserTest extends TestCase
+{
+    use MakesRequests;
+
+    protected function createApplication(): Application
+    {
+        return require __DIR__.'/../../bootstrap/app.php';
+    }
+
+    public function test_owners_can_delete_other_users(): void
+    {
+        $this->actingAs(1)->delete('/users/2')->assertNoContent();
+        $this->actingAs(2)->delete('/users/1')->assertForbidden();
+
+        $this->actingAs(1)->get('/users', ['page' => 2])
+            ->assertOk()
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonCount(15, 'data');
+
+        $this->actingAs(1)->post('/users', ['email' => 'nope'])
+            ->assertInvalid(['email' => 'Must be a valid email address.', 'name']);
+    }
+}
+```
+
+`get($uri, $query)`, `post()`, `put()`, `patch()`, and `delete()` send requests, and `$this->app()` is the app they go to, for running migrations or inserting rows first. `actingAs($userId)` signs in with a real database token or JWT, so requests go through the same `auth` middleware as in production; with JWTs, `actingAs($id, ['role' => 'admin'])` adds claims. `withToken()` and `withHeaders()` set headers for the rest of the test.
+
+Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnauthorized()`, `assertForbidden()`, `assertNotFound()`, `assertStatus()`, `assertInvalid()`, `assertJson($subset)`, `assertJsonPath()`, `assertJsonCount()`, and `assertHeader()`, and `json('data.0.name')` reads the body. A failed assertion prints the request and the response body, so a surprise 422 or 500 shows why. Every request goes to the same app, which forgets each request's state afterwards, as a worker does.
 
 ## Deploying
 

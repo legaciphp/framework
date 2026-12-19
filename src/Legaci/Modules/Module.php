@@ -18,6 +18,8 @@ use ReflectionClass;
  *         protected array $dependsOn = [AccountsModule::class];
  *
  *         protected array $listen = [UserDeleted::class => [RemoveTheirPosts::class]];
+ *
+ *         protected array $abilities = ['posts.publish' => [PostAbilities::class, 'publish']];
  *     }
  *
  * Other modules may use only its Contracts\ classes, and only after listing
@@ -41,6 +43,9 @@ abstract class Module extends ServiceProvider
 
     /** @var array<class-string, list<class-string>> Events to invokable listener classes. */
     protected array $listen = [];
+
+    /** @var array<string, class-string|array{class-string, string}> Abilities to their checks; see Legaci\Auth\Gate. */
+    protected array $abilities = [];
 
     private ?string $root = null;
 
@@ -96,5 +101,13 @@ abstract class Module extends ServiceProvider
     public function listeners(): array
     {
         return $this->listen;
+    }
+
+    /**
+     * @return array<string, class-string|array{class-string, string}>
+     */
+    public function abilities(): array
+    {
+        return $this->abilities;
     }
 }
