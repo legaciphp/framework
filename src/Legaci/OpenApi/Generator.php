@@ -13,6 +13,8 @@ use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
 use Legaci\Http\Throttle;
 use Legaci\Modules\Modules;
+use Legaci\Pagination\CursorMeta;
+use Legaci\Pagination\CursorPage;
 use Legaci\Pagination\Page;
 use Legaci\Pagination\PageMeta;
 use Legaci\Routing\ApiVersions;
@@ -330,6 +332,7 @@ final class Generator
         $content = match (true) {
             $name !== null && isset(self::SCALARS[$name]) => ['text/plain' => ['schema' => ['type' => self::SCALARS[$name]]]],
             $name === Page::class => ['application/json' => ['schema' => $this->pageRef($items)]],
+            $name === CursorPage::class => ['application/json' => ['schema' => $this->pageRef($items, CursorPage::class, CursorMeta::class)]],
             $name === 'array' && $items !== null => ['application/json' => ['schema' => ['type' => 'array', 'items' => $this->itemSchema($items)]]],
             $name !== null && (class_exists($name) || interface_exists($name)) => ['application/json' => ['schema' => $this->ref($name)]],
             default => ['application/json' => ['schema' => new stdClass()]],
@@ -523,12 +526,14 @@ final class Generator
     }
 
     /**
-     * A Page of $items, as its own component named after them, such as
-     * "ContactRowPage", so each kind of page gets a precise type.
+     * A Page or CursorPage of $items, as its own component named after
+     * them, such as "ContactRowPage" or "ContactRowCursorPage", so each
+     * kind of page gets a precise type.
      */
-    private function pageRef(?string $items): array
+    private function pageRef(?string $items, string $page = Page::class, string $metaClass = PageMeta::class): array
     {
-        $key = "\0Page<$items>";
+        $suffix = (new ReflectionClass($page))->getShortName();
+        $key = "\0$suffix<$items>";
 
         if (! isset($this->schemaNames[$key])) {
             $short = match (true) {
@@ -536,16 +541,16 @@ final class Generator
                 isset(self::SCALARS[$items]) => ucfirst($items),
                 default => (new ReflectionClass($items))->getShortName(),
             };
-            $name = in_array("{$short}Page", $this->schemaNames, true) ? str_replace('\\', '.', (string) $items).'Page' : "{$short}Page";
+            $name = in_array($short.$suffix, $this->schemaNames, true) ? str_replace('\\', '.', (string) $items).$suffix : $short.$suffix;
             $this->schemaNames[$key] = $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
 
-            $data = $this->names->for(new ReflectionProperty(Page::class, 'data'));
-            $meta = $this->names->for(new ReflectionProperty(Page::class, 'meta'));
+            $data = $this->names->for(new ReflectionProperty($page, 'data'));
+            $meta = $this->names->for(new ReflectionProperty($page, 'meta'));
             $this->schemas[$name] = [
                 'type' => 'object',
                 'properties' => [
                     $data => ['type' => 'array', 'items' => $items === null ? new stdClass() : $this->itemSchema($items)],
-                    $meta => $this->ref(PageMeta::class),
+                    $meta => $this->ref($metaClass),
                 ],
                 'required' => [$data, $meta],
             ];

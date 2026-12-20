@@ -367,6 +367,29 @@ public function index(NoteFilters $filters, PageInput $page, Connection $db): Pa
 
 `PageInput` reads `?page=2&per_page=25`, 15 per page by default and at most 100, next to the action's own filters. `fetchPage()` and `selectPage()` count the rows the query matches and fetch only the requested page; give the query an `order by` so pages don't overlap. The response holds `data` and `meta` with the current page, last page, items per page, total, and the positions of the first and last items. `Page::of($items, $total, $page, $perPage)` builds a page from anything, and `$page->map(fn ($row) => ...)` turns its items into others. `#[ListOf]` also types an action that returns a plain array.
 
+#### Cursor pagination
+
+Page numbers get slower the deeper a client reads, since the database counts every row and skips the earlier pages, and rows added meanwhile shift items onto the next page twice. For long or changing lists, such as feeds and event logs, return a `CursorPage` instead. Each response carries a cursor for the rows after it:
+
+```php
+#[Get('/events')]
+#[ListOf(Event::class)]
+public function index(CursorInput $page, Connection $db): CursorPage
+{
+    return $db->table('events')
+        ->where('account_id', $this->auth->id())
+        ->orderBy('created_at', 'desc')
+        ->orderBy('id', 'desc')
+        ->cursorPage($page->cursor, $page->perPage, Event::class);
+}
+```
+
+```json
+{"data": [{"id": 98, "...": "..."}], "meta": {"per_page": 15, "next_cursor": "WyIyMDI2LTEyLTIwIDA5OjMwOjAwIiw5OF0"}}
+```
+
+`CursorInput` reads `?cursor=...&per_page=25`; leave out the cursor for the first slice, then send each response's `next_cursor`, which is null on the last one. `cursorPage()` reads only the rows it returns, plus one to learn whether more follow, whatever the depth. End the order with a column no two rows share, such as `id`, and order only by columns that are never null. A cursor holds the last row's values of the order columns, encoded but not encrypted. Those values are only bound into the comparison and the query's own `where()` conditions still apply, so an edited cursor can only move where the slice starts; a malformed one fails validation with a 422. The OpenAPI document and the TypeScript client name each kind, such as `EventCursorPage`. Cursors only go forward.
+
 ### Migrations and seeders
 
 Migrations are plain SQL files in `database/migrations` and each module's `database/migrations`, run together in file name order. `php legaci make:migration create_notes --module=Notes` creates one, and `php legaci migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing. A `-- down` line splits a file into the SQL that migrates and the SQL that undoes it:

@@ -87,6 +87,19 @@ class Connection implements Resettable
     }
 
     /**
+     * One row as an object of $class, as fetch() builds them.
+     *
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @return T
+     */
+    public function mapRow(string $class, array $row): object
+    {
+        return $this->mapper->map($class, $row);
+    }
+
+    /**
      * @template T of object
      *
      * @param  class-string<T>  $class

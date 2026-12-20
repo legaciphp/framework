@@ -3,7 +3,10 @@
 namespace Legaci\Database;
 
 use InvalidArgumentException;
+use Legaci\Pagination\CursorPage;
 use Legaci\Pagination\Page;
+use Legaci\Validation\ValidationException;
+use LogicException;
 
 /**
  * A query on one table, built a call at a time and run by the call that
@@ -28,7 +31,7 @@ final class Query
 
     private array $bindings = [];
 
-    /** @var list<string> */
+    /** @var list<array{string, string}> Column names and directions, in order. */
     private array $orders = [];
 
     private ?int $limit = null;
@@ -111,7 +114,8 @@ final class Query
             throw new InvalidArgumentException("Order by [$column] asc or desc, not [$direction].");
         }
 
-        $this->orders[] = $this->column($column)." $direction";
+        $this->column($column);
+        $this->orders[] = [$column, $direction];
 
         return $this;
     }
@@ -184,6 +188,109 @@ final class Query
     }
 
     /**
+     * Up to $perPage rows after $cursor, as arrays or as objects of $class,
+     * with the cursor for the rows after them. A null cursor starts at the
+     * first row. The query must be ordered, and the order must end with a
+     * column no two rows share, such as orderBy('created_at', 'desc')
+     * ->orderBy('id', 'desc'); the order's columns must not be null.
+     *
+     * Unlike page(), it counts nothing and skips nothing: it reads only the
+     * rows it returns, plus one to learn whether more follow.
+     *
+     * @return CursorPage<mixed>
+     */
+    public function cursorPage(?string $cursor, int $perPage, ?string $class = null): CursorPage
+    {
+        if ($this->orders === []) {
+            throw new LogicException('Order the query with orderBy() before cursorPage(), ending with a unique column such as id.');
+        }
+
+        $query = clone $this;
+
+        if ($cursor !== null && $cursor !== '') {
+            $query->after($this->decodeCursor($cursor));
+        }
+
+        $rows = $this->db->select($query->selectSql(max(1, $perPage) + 1), $query->bindings);
+        $next = null;
+
+        if (count($rows) > $perPage) {
+            $rows = array_slice($rows, 0, $perPage);
+            $next = $this->encodeCursor(end($rows));
+        }
+
+        $page = CursorPage::of($rows, $next, $perPage);
+
+        return $class === null ? $page : $page->map(fn (array $row) => $this->db->mapRow($class, $row));
+    }
+
+    /**
+     * Keep only rows after $values in this query's order: for orders a and
+     * b, a past its value, or a equal and b past its value.
+     *
+     * @param  list<scalar>  $values
+     */
+    private function after(array $values): void
+    {
+        $ors = [];
+        $bindings = [];
+
+        foreach ($this->orders as $i => [$column, $direction]) {
+            $ands = [];
+
+            foreach (array_slice($this->orders, 0, $i) as $j => [$equal]) {
+                $ands[] = $this->column($equal).' = ?';
+                $bindings[] = $values[$j];
+            }
+
+            $ands[] = $this->column($column).($direction === 'asc' ? ' > ?' : ' < ?');
+            $bindings[] = $values[$i];
+            $ors[] = '('.implode(' and ', $ands).')';
+        }
+
+        $this->whereRaw(implode(' or ', $ors), $bindings);
+    }
+
+    /**
+     * The order columns' values in $row, as an opaque URL-safe string.
+     */
+    private function encodeCursor(array $row): string
+    {
+        $values = [];
+
+        foreach ($this->orders as [$column]) {
+            $key = str_contains($column, '.') ? substr($column, strrpos($column, '.') + 1) : $column;
+
+            if (! array_key_exists($key, $row)) {
+                throw new LogicException("Select the order column [$column] for cursorPage() to read it from each row.");
+            }
+
+            if ($row[$key] === null) {
+                throw new LogicException("Cursor pagination can't continue after a null in the order column [$column]; order by columns that are never null.");
+            }
+
+            $values[] = $row[$key];
+        }
+
+        return rtrim(strtr(base64_encode(json_encode($values, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+    }
+
+    /**
+     * @return list<scalar>
+     */
+    private function decodeCursor(string $cursor): array
+    {
+        $values = json_decode((string) base64_decode(strtr($cursor, '-_', '+/'), true), true);
+
+        if (! is_array($values) || ! array_is_list($values) || count($values) !== count($this->orders)
+            || array_filter($values, fn ($value) => ! is_scalar($value)) !== []) {
+            throw new ValidationException(['cursor' => ['The cursor is invalid; send one an earlier response gave.']]);
+        }
+
+        return $values;
+    }
+
+    /**
      * The first row's value in $column, or null without a row.
      */
     public function value(string $column): mixed
@@ -250,7 +357,7 @@ final class Query
         $sql = "select $columns from {$this->db->quote($this->table)}{$this->whereSql()}";
 
         if ($this->orders !== []) {
-            $sql .= ' order by '.implode(', ', $this->orders);
+            $sql .= ' order by '.implode(', ', array_map(fn (array $order) => $this->column($order[0])." $order[1]", $this->orders));
         }
 
         $limit ??= $this->limit;

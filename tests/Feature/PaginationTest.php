@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use Legaci\Core\Application;
+use Legaci\Database\Connection;
 use Legaci\OpenApi\Generator;
+use Legaci\Pagination\CursorInput;
+use Legaci\Pagination\CursorPage;
 use Legaci\Pagination\Page;
 use Legaci\Pagination\PageInput;
 use Legaci\Routing\Attributes\Get;
@@ -40,6 +43,16 @@ final class TaskController
     }
 }
 
+final class TaskFeedController
+{
+    #[Get('/feed', name: 'feed.index')]
+    #[ListOf(TaskRow::class)]
+    public function index(CursorInput $page, Connection $db): CursorPage
+    {
+        return $db->table('tasks')->orderBy('id', 'desc')->cursorPage($page->cursor, $page->perPage, TaskRow::class);
+    }
+}
+
 class PaginationTest extends TestCase
 {
     use MakesRequests;
@@ -49,6 +62,14 @@ class PaginationTest extends TestCase
         $app = new Application(sys_get_temp_dir().'/legaci-pagination-test');
         config(['app.field_case' => 'snake']);
         $app->make(Router::class)->registerController(TaskController::class);
+        $app->make(Router::class)->registerController(TaskFeedController::class);
+
+        $db = new Connection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $db->execute('create table tasks (id integer primary key, task_title text not null)');
+        foreach (range(1, 5) as $n) {
+            $db->insert('tasks', ['id' => $n, 'task_title' => "Task $n"]);
+        }
+        $app->instance(Connection::class, $db);
 
         return $app;
     }
@@ -90,6 +111,27 @@ class PaginationTest extends TestCase
         $this->assertStringContainsString("export interface TaskRowPage {\n  data: TaskRow[];\n  meta: PageMeta;\n}", $client);
         $this->assertStringContainsString('async tasksIndex(query: { page?: number; per_page?: number; } = {}): Promise<TaskRowPage>', $client);
         $this->assertStringContainsString('async tagsIndex(): Promise<string[]>', $client);
+    }
+
+    public function test_a_cursor_page_answers_with_its_items_and_the_next_cursor(): void
+    {
+        $first = $this->get('/feed', ['per_page' => 2])
+            ->assertOk()
+            ->assertJson(['data' => [['id' => 5, 'task_title' => 'Task 5'], ['id' => 4, 'task_title' => 'Task 4']], 'meta' => ['per_page' => 2]]);
+
+        $second = $this->get('/feed', ['per_page' => 2, 'cursor' => $first->json('meta.next_cursor')])->assertJsonPath('data.0.id', 3);
+        $last = $this->get('/feed', ['per_page' => 2, 'cursor' => $second->json('meta.next_cursor')])->assertJsonCount(1, 'data');
+        $this->assertNull($last->json('meta.next_cursor'), 'The last slice has no next cursor.');
+
+        $this->get('/feed', ['cursor' => 'not-a-cursor'])->assertInvalid(['cursor']);
+        $this->get('/feed', ['cursor' => rtrim(base64_encode('[1, 2]'), '=')])->assertInvalid(['cursor']);
+
+        $document = json_decode(json_encode($this->app()->make(Generator::class)->generate()), true);
+        $schemas = $document['components']['schemas'];
+        $this->assertSame(['$ref' => '#/components/schemas/TaskRowCursorPage'], $document['paths']['/feed']['get']['responses']['200']['content']['application/json']['schema']);
+        $this->assertSame(['$ref' => '#/components/schemas/CursorMeta'], $schemas['TaskRowCursorPage']['properties']['meta']);
+        $this->assertSame(['per_page', 'next_cursor'], array_keys($schemas['CursorMeta']['properties']));
+        $this->assertStringContainsString('async feedIndex(query: { cursor?: string | null; per_page?: number; } = {}): Promise<TaskRowCursorPage>', $this->app()->make(TypeScriptGenerator::class)->generate());
     }
 
     public function test_a_failed_assertion_shows_the_request_and_the_response_body(): void

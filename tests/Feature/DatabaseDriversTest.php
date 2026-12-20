@@ -124,6 +124,55 @@ class DatabaseDriversTest extends TestCase
     }
 
     #[DataProvider('drivers')]
+    public function test_cursor_pages_walk_the_whole_order_without_gaps_or_repeats(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, ['driver_events' => 'id {id}, day varchar(10) not null, kind varchar(10) not null, archived boolean not null']);
+
+        // Ten rows on three days, so most rows tie on the first order column.
+        foreach (range(1, 10) as $n) {
+            $db->insert('driver_events', ['day' => '2026-12-0'.(1 + $n % 3), 'kind' => $n % 2 ? 'odd' : 'even', 'archived' => $n === 7]);
+        }
+
+        $orders = [
+            'day desc, id desc' => [['day', 'desc'], ['id', 'desc']],
+            'kind asc, id desc' => [['kind', 'asc'], ['id', 'desc']],
+            'id asc' => [['id', 'asc']],
+        ];
+
+        foreach ($orders as $label => $order) {
+            $query = function () use ($db, $order) {
+                $query = $db->table('driver_events')->where('archived', false);
+                foreach ($order as [$column, $direction]) {
+                    $query->orderBy($column, $direction);
+                }
+
+                return $query;
+            };
+
+            $expected = array_map('intval', array_column($query()->get(), 'id'));
+            $walked = [];
+            $cursor = null;
+            $pages = 0;
+
+            do {
+                $page = $query()->cursorPage($cursor, 3);
+                $walked = [...$walked, ...array_map(fn (array $row) => (int) $row['id'], $page->data)];
+                $cursor = $page->meta->nextCursor;
+            } while ($cursor !== null && ++$pages < 10);
+
+            $this->assertSame($expected, $walked, "Pages ordered by $label cover every row once, in order.");
+            $this->assertCount(9, $walked, 'The where() still applies alongside the cursor.');
+        }
+
+        // Rows added before the cursor don't shift the pages after it.
+        $first = $db->table('driver_events')->orderBy('id', 'desc')->cursorPage(null, 4);
+        $db->insert('driver_events', ['day' => '2026-12-09', 'kind' => 'odd', 'archived' => false]);
+        $second = $db->table('driver_events')->orderBy('id', 'desc')->cursorPage($first->meta->nextCursor, 4);
+        $this->assertSame([6, 5, 4, 3], array_map('intval', array_column($second->data, 'id')));
+    }
+
+    #[DataProvider('drivers')]
     public function test_the_database_cache_stores_values_and_counts_hits_in_windows(string $driver): void
     {
         $db = $this->connect($driver);
