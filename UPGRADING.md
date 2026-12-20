@@ -82,3 +82,9 @@ Require `"legaci/framework": "^0.9"` in your app's `composer.json` and run `comp
 To add the readiness route, pass `ready: '/ready'` to `withRouting()` in `bootstrap/app.php`, and point your load balancer's or orchestrator's readiness probe at it. Keep `/up` as the liveness probe.
 
 If tracing is on, upgrade queue workers before web servers. Jobs queued with tracing on now carry their trace context, and a 0.8 worker can't read them; it would fail them, and `php legaci queue:retry` runs them again once the workers are on 0.9.
+
+## From 0.9 to 0.10
+
+Require `"legaci/framework": "^0.10"` in your app's `composer.json` and run `composer update`. Nothing breaks: an action that returned a generator before would have been sent as a JSON object, and now streams instead.
+
+Regenerate your TypeScript client with `php legaci sdk:typescript` to get methods for streaming routes.
