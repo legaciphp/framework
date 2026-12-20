@@ -10,6 +10,7 @@ use Legaci\Auth\Authenticate;
 use Legaci\Auth\Authorize;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
+use Legaci\Http\Idempotency;
 use Legaci\Http\Input;
 use Legaci\Http\Preconditions;
 use Legaci\Http\Throttle;
@@ -240,6 +241,20 @@ final class Generator
         foreach ($middleware as $item) {
             if (str_starts_with($item, Throttle::class.':')) {
                 $responses['429'] = $this->errorResponse('Too many requests; wait the seconds in the Retry-After header.', 'Problem');
+            }
+        }
+
+        foreach ($middleware as $item) {
+            if (($item === Idempotency::class || str_starts_with($item, Idempotency::class.':')) && ! in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+                $parameters[] = [
+                    'name' => Idempotency::HEADER,
+                    'in' => 'header',
+                    'required' => str_ends_with($item, ',required'),
+                    'description' => 'A key unique to this write, such as a UUID. A retry with the same key gets the first response back instead of repeating the write.',
+                    'schema' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
+                ];
+                $responses['409'] = $this->errorResponse('A request with this Idempotency-Key is still running.', 'Problem');
+                $responses['422'] ??= $this->errorResponse('The given data was invalid.', 'ValidationProblem');
             }
         }
 

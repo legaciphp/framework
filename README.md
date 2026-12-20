@@ -559,6 +559,20 @@ public function update(int $id, UpdateNoteInput $input, Preconditions $precondit
 
 Pass `check()` the same object the `GET` route returns, so its ETag matches the one the client has. A stale ETag answers 412, and `If-Match: *` or a list containing the current ETag goes ahead. A request without `If-Match` goes ahead too, unless you call `check($note, required: true)`, which answers 428. The OpenAPI document lists the 412 and 428 for actions that take `Preconditions`. Browsers on another origin can read the ETag only once `ETag` is in `exposed_headers` in `config/cors.php`.
 
+## Idempotency keys
+
+A client that loses its connection during a `POST` can't tell whether the write happened. Mark the action `#[Idempotent]`, and the client can retry safely by sending the same `Idempotency-Key` header, such as a UUID it made for this write:
+
+```php
+#[Post('/payments', name: 'payments.store', status: 201)]
+#[Idempotent]
+public function store(PaymentInput $input): Payment
+```
+
+The first request with a key runs, and its response is kept in the cache for 24 hours (`#[Idempotent(hours: 48)]` to change it). A retry with the same key gets that response back, marked `Idempotent-Replayed: true`, without running the action again. Keys belong to the caller, the signed-in user or else the client's IP address, so two users can't collide. Reusing a key for a different request answers 422, and a retry that arrives while the first request is still running answers 409. Exceptions and 5xx responses aren't kept, so the client can retry those. Requests without a key run as usual, unless you write `#[Idempotent(required: true)]`, which rejects them with a 422. In a module's or domain's middleware, `idempotent:86400` (seconds) does the same as the attribute.
+
+The OpenAPI document lists the header and the 409, and the TypeScript client takes it as a typed `headers` argument: `api.paymentsStore(body, { 'Idempotency-Key': crypto.randomUUID() })`. Keep the cache on the database store in production, so every worker and server sees the same keys.
+
 ## Cache
 
 Type-hint `Legaci\Cache\Cache` to keep values between requests:

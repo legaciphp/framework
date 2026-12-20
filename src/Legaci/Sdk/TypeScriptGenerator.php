@@ -80,12 +80,18 @@ final class TypeScriptGenerator
     private function method(string $name, string $httpMethod, string $path, array $operation): string
     {
         $parameters = [];
-        $query = [];
-        $requiredQuery = [];
+        $query = $headers = [];
+        $requiredQuery = $requiredHeaders = [];
 
         foreach ($operation['parameters'] ?? [] as $parameter) {
             if ($parameter['in'] === 'path') {
                 $parameters[] = $this->identifier($parameter['name']).': '.$this->type($parameter['schema']);
+            } elseif ($parameter['in'] === 'header') {
+                $headers[$parameter['name']] = $parameter['schema'];
+
+                if ($parameter['required']) {
+                    $requiredHeaders[] = $parameter['name'];
+                }
             } else {
                 $query[$parameter['name']] = $parameter['schema'];
 
@@ -109,6 +115,12 @@ final class TypeScriptGenerator
             $type = $this->objectBody($query, $requiredQuery, '  ', inline: true);
             $parameters[] = $requiredQuery !== [] ? "query: $type" : "query: $type = {}";
             $request[] = 'query';
+        }
+
+        if ($headers !== []) {
+            $type = $this->objectBody($headers, $requiredHeaders, '  ', inline: true);
+            $parameters[] = $requiredHeaders !== [] ? "headers: $type" : "headers: $type = {}";
+            $request[] = 'headers';
         }
 
         $return = $this->returnType($operation['responses']);
@@ -425,7 +437,7 @@ final class TypeScriptGenerator
     private function sendMethod(): string
     {
         return <<<'TS'
-              async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; form?: boolean } = {}, shape?: Shape): Promise<T> {
+              async #send<T>(method: string, path: string, request: { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean } = {}, shape?: Shape): Promise<T> {
                 const url = new URL(this.#options.baseUrl.replace(/\/+$/, '') + path);
 
                 for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -437,6 +449,10 @@ final class TypeScriptGenerator
                 }
 
                 const headers: Record<string, string> = { Accept: 'application/json', ...this.#options.headers };
+
+                for (const [key, value] of Object.entries(request.headers ?? {})) {
+                  if (value !== undefined) headers[key] = value;
+                }
                 let body: string | FormData | null = null;
 
                 if (request.form) {

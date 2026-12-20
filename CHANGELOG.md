@@ -9,6 +9,8 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 - Cursor pagination: `CursorInput` and `$query->cursorPage()` page through rows by their `orderBy` columns, so a page stays correct while rows are added and stays fast deep into a table. Responses carry `meta.next_cursor`, and the OpenAPI document and TypeScript client type them.
 - Every successful `GET` answers with an `ETag`, and a matching `If-None-Match` gets a 304 without the body.
 - `Legaci\Http\Preconditions` checks `If-Match` on writes, answering 412 when the resource changed since the client read it, or 428 when `If-Match` is required and missing. The OpenAPI document lists both.
+- `#[Idempotent]` makes a write safe to retry: a repeat with the same `Idempotency-Key` header gets the first response back instead of running again. Reusing a key for a different request answers 422, and a retry while the first still runs answers 409.
+- The TypeScript client takes an operation's header parameters, such as `Idempotency-Key`, as a typed `headers` argument.
 
 ## 0.4.0 - 2026-12-20
 

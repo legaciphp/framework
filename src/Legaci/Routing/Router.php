@@ -13,6 +13,7 @@ use Legaci\Http\Exceptions\NoMatchingRouteException;
 use Legaci\Http\Input;
 use Legaci\Http\Json;
 use Legaci\Http\Middleware;
+use Legaci\Http\Idempotent;
 use Legaci\Http\RateLimit;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
@@ -257,10 +258,11 @@ class Router
             $since = $version($method, Since::class);
             $until = $version($method, Until::class);
 
-            // Rate limits and then #[Can] abilities run after the route's own middleware, such as auth.
+            // Rate limits, #[Can] abilities, and then #[Idempotent] run after the route's own middleware, such as auth.
             $guards = [
                 ...array_map(fn (ReflectionAttribute $limit) => $limit->newInstance()->middleware(), $method->getAttributes(RateLimit::class)),
                 ...array_map(fn (ReflectionAttribute $can) => Authorize::class.':'.$can->newInstance()->ability, $method->getAttributes(Can::class)),
+                ...array_map(fn (ReflectionAttribute $idempotent) => $idempotent->newInstance()->middleware(), $method->getAttributes(Idempotent::class)),
             ];
 
             foreach ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) as $attribute) {
