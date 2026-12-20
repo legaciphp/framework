@@ -13,6 +13,7 @@ This repository is the framework package, `legaci/framework`. To start a new API
 | `legaci/framework` | [legaciphp/framework](https://github.com/legaciphp/framework) | The framework (`Legaci\` namespace) |
 | `legaci/legaci` | [legaciphp/legaci](https://github.com/legaciphp/legaci) | The starter app |
 | Not on Packagist | [legaciphp/nuxt](https://github.com/legaciphp/nuxt) | A Nuxt 4 frontend starter kit: sign-in and a dashboard on the generated TypeScript client |
+| `legaci/eloquent` | [legaciphp/eloquent](https://github.com/legaciphp/eloquent) | Laravel's Eloquent ORM on Legaci's connection, with typed output classes; see [the docs](https://legaci-php.mintlify.app/database/eloquent) |
 
 ## Controllers
 
@@ -391,6 +392,8 @@ $db->table('notes')->where('id', $id)->update(['title' => $input->title]);
 `where()` takes a value, or an operator such as `>`, `like`, or `!=` and a value, and conditions join with `and`; `whereRaw('lower(email) = ?', [$email])` adds one in SQL. A query reads with `get()`, `first()`, `fetch(Note::class)`, `fetchOne()`, `page()`, `value('title')`, `count()`, or `exists()`, takes `select()`, `limit()`, and `offset()`, and writes with `insert()`, `update()`, and `delete()`. Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL.
 
 `config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql` (MySQL or MariaDB), or `pgsql`. The test suite runs the query builder, pages, transactions, migrations, tokens, the cache, and the queue on all three. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
+
+If you'd rather use Eloquent models, [`legaci/eloquent`](https://github.com/legaciphp/eloquent) runs them on this same connection, with typed output classes for the API contract. See [Eloquent](https://legaci-php.mintlify.app/database/eloquent) in the docs.
 
 ### Pagination
 
