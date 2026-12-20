@@ -5,6 +5,7 @@ namespace Legaci\Modules;
 use Legaci\Auth\Gate;
 use Legaci\Core\Application;
 use Legaci\Events\Events;
+use Legaci\Webhooks\Webhooks;
 use LogicException;
 
 /**
@@ -75,6 +76,7 @@ final class Modules
 
         $events = $app->make(Events::class);
         $gate = $app->make(Gate::class);
+        $webhooks = $app->make(Webhooks::class);
 
         foreach ($this->modules as $module) {
             foreach ($module->listeners() as $event => $listeners) {
@@ -85,6 +87,10 @@ final class Modules
 
             foreach ($module->abilities() as $ability => $check) {
                 $gate->define($ability, $check);
+            }
+
+            foreach ($module->webhooks() as $class) {
+                $webhooks->define($class);
             }
         }
     }

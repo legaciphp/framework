@@ -73,6 +73,7 @@ class ModulesTest extends TestCase
 
         $this->assertSame(['Accounts'], $document['paths']['/accounts/users/{id}']['get']['tags']);
         $this->assertSame(['Publishing'], $document['paths']['/content/publishing/posts/{id}']['get']['tags']);
+        $this->assertSame(['post.published'], array_keys($document['webhooks']));
 
         config(['database' => ['driver' => 'sqlite', 'database' => ':memory:']]);
         $this->assertSame(['2026_12_17_000001_create_accounts'], $this->app->make(Migrator::class)->run());

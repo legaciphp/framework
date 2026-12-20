@@ -10,6 +10,7 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 - Every successful `GET` answers with an `ETag`, and a matching `If-None-Match` gets a 304 without the body.
 - `Legaci\Http\Preconditions` checks `If-Match` on writes, answering 412 when the resource changed since the client read it, or 428 when `If-Match` is required and missing. The OpenAPI document lists both.
 - `#[Idempotent]` makes a write safe to retry: a repeat with the same `Idempotency-Key` header gets the first response back instead of running again. Reusing a key for a different request answers 422, and a retry while the first still runs answers 409.
+- Webhooks: `$webhooks->send($url, $secret, new InvoicePaid(...))` delivers a `#[Webhook]` event from the queue, signed as the Standard Webhooks spec says, with retries for about seven and a half hours and a `WebhookFailed` event after the last. `Signature::verify()` checks incoming ones. Receivers on private networks are refused unless `webhooks.allow_private_networks` is on. Modules list their events in `$webhooks`, and the OpenAPI document describes them.
 - The TypeScript client takes an operation's header parameters, such as `Idempotency-Key`, as a typed `headers` argument.
 
 ## 0.4.0 - 2026-12-20

@@ -668,6 +668,36 @@ $mailer->queue($receipt);   // sent by queue:work instead of in this request
 
 `config/mail.php` sets `dsn`. `smtp://user:pass@smtp.example.com:587` sends over SMTP, and every transport [Symfony Mailer](https://symfony.com/doc/current/mailer.html) supports works too, such as `sendmail://default`, `failover(...)`, or a provider such as `ses+api://...` once its bridge package is installed. `log://default`, the default, writes each email to the log instead, for development. `array://default` keeps them in memory for tests, where `$this->sentEmails()` returns them. In a worker, the SMTP connection stays open across requests.
 
+## Webhooks
+
+Tell other systems when something happens by sending them a webhook. Describe each event as a class, with the event's name in `#[Webhook]`, and list it in its module's `$webhooks`:
+
+```php
+/**
+ * Sent when an invoice is paid in full.
+ */
+#[Webhook('invoice.paid')]
+final class InvoicePaid
+{
+    public function __construct(public int $invoiceId, public int $amount, public DateTimeImmutable $paidAt) {}
+}
+
+// BillingModule
+protected array $webhooks = [InvoicePaid::class];
+```
+
+Then type-hint `Legaci\Webhooks\Webhooks` and send one to each endpoint that wants it. You keep the endpoints, such as in a table of customers' URLs and secrets, and Legaci delivers:
+
+```php
+$webhooks->send($endpoint->url, $endpoint->secret, new InvoicePaid($invoice->id, $invoice->total, $invoice->paidAt));
+```
+
+Deliveries go out from a [queue](#queues) worker, so a slow receiver never slows a request. A receiver that doesn't answer 2xx within 15 seconds gets seven more tries over about seven and a half hours. Every try has the same `webhook-id`, so the receiver can skip one it already handled. After the last try, the delivery moves to the failed jobs table, where `queue:retry` can send it again, and the app gets a `Legaci\Webhooks\WebhookFailed` event. Listen for it to tell the customer or turn their endpoint off.
+
+Webhooks follow the [Standard Webhooks](https://www.standardwebhooks.com) spec, so receivers can check them with its libraries in any language. The body is `{"type": "invoice.paid", "timestamp": "...", "data": {...}}`, with fields named as in API responses. The `webhook-signature` header carries an HMAC-SHA256 of the ID, the timestamp, and the body, made with the endpoint's secret. Use any secret string, or the spec's `whsec_` form. A Legaci app receiving webhooks checks them with `Signature::verify($secret, $request->headers->all(), $request->getContent())`, which also rejects deliveries more than five minutes old, so they can't be replayed.
+
+Receivers on private networks, such as `127.0.0.1`, `10.0.0.0/8`, or the cloud metadata address `169.254.169.254`, are refused, because webhook URLs usually come from customers. To send to a receiver on your own machine during development, set `allow_private_networks` to `true` in `config/webhooks.php`. The OpenAPI document lists every module's events under `webhooks`, with their payloads, and the TypeScript client exports the payload types.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.

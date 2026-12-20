@@ -31,6 +31,7 @@ use Legaci\Validation\Rules\Pattern;
 use Legaci\Validation\Rules\Required;
 use Legaci\Validation\Rules\Rule;
 use Legaci\Validation\Rules\Url;
+use Legaci\Webhooks\Webhooks;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionEnum;
@@ -93,7 +94,7 @@ final class Generator
     /** Whether any route requires a bearer token. */
     private bool $usesBearerAuth = false;
 
-    public function __construct(private Router $router, private FieldNames $names, private Repository $config, private ?Modules $modules = null)
+    public function __construct(private Router $router, private FieldNames $names, private Repository $config, private ?Modules $modules = null, private ?Webhooks $webhooks = null)
     {
     }
 
@@ -163,6 +164,10 @@ final class Generator
 
         $document['paths'] = $paths ?: new stdClass();
 
+        if (($webhooks = $this->webhooks()) !== []) {
+            $document['webhooks'] = $webhooks;
+        }
+
         if ($this->schemas !== []) {
             ksort($this->schemas);
             $document['components'] = ['schemas' => $this->schemas];
@@ -174,6 +179,43 @@ final class Generator
         }
 
         return $document;
+    }
+
+    /**
+     * The events the app sends with Webhooks::send(), as OpenAPI 3.1 webhooks:
+     * a signed POST of the Standard Webhooks envelope around each payload.
+     */
+    private function webhooks(): array
+    {
+        $webhooks = [];
+
+        foreach ($this->webhooks?->events() ?? [] as $event => $class) {
+            $operation = ['operationId' => $event];
+
+            if (($summary = $this->summary(new ReflectionClass($class))) !== null) {
+                $operation['summary'] = $summary;
+            }
+
+            $webhooks[$event] = ['post' => $operation + [
+                'parameters' => [
+                    ['name' => 'webhook-id', 'in' => 'header', 'required' => true, 'description' => 'The delivery\'s ID, the same on every retry.', 'schema' => ['type' => 'string']],
+                    ['name' => 'webhook-timestamp', 'in' => 'header', 'required' => true, 'description' => 'When this attempt was sent, in Unix seconds.', 'schema' => ['type' => 'integer']],
+                    ['name' => 'webhook-signature', 'in' => 'header', 'required' => true, 'description' => 'v1, then the base64 HMAC-SHA256 of "{webhook-id}.{webhook-timestamp}.{body}" with the endpoint\'s secret.', 'schema' => ['type' => 'string']],
+                ],
+                'requestBody' => ['required' => true, 'content' => ['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'type' => ['type' => 'string', 'const' => $event],
+                        'timestamp' => ['type' => 'string', 'format' => 'date-time'],
+                        'data' => $this->ref($class),
+                    ],
+                    'required' => ['type', 'timestamp', 'data'],
+                ]]]],
+                'responses' => ['2XX' => ['description' => 'Received. Any other status, or no answer within 15 seconds, is retried.']],
+            ]];
+        }
+
+        return $webhooks;
     }
 
     private function operation(Route $route, string $method): array
@@ -653,7 +695,7 @@ final class Generator
     /**
      * The first paragraph of the action's doc comment, joined into one line.
      */
-    private function summary(ReflectionFunctionAbstract $function): ?string
+    private function summary(ReflectionFunctionAbstract|ReflectionClass $function): ?string
     {
         $words = [];
 
