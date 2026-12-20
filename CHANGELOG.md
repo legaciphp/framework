@@ -2,6 +2,14 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Cursor pagination: `CursorInput` and `$query->cursorPage()` page through rows by their `orderBy` columns, so a page stays correct while rows are added and stays fast deep into a table. Responses carry `meta.next_cursor`, and the OpenAPI document and TypeScript client type them.
+- Every successful `GET` answers with an `ETag`, and a matching `If-None-Match` gets a 304 without the body.
+- `Legaci\Http\Preconditions` checks `If-Match` on writes, answering 412 when the resource changed since the client read it, or 428 when `If-Match` is required and missing. The OpenAPI document lists both.
+
 ## 0.4.0 - 2026-12-20
 
 ### Added

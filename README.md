@@ -540,6 +540,25 @@ A caller is the signed-in user, or else the client's IP address, so put a route 
 
 Counts live in the cache, so with the database store every worker and server shares them. Windows line up with the clock. Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`, the seconds until the window ends. A caller past the limit gets a 429 problem with `Retry-After`, and the OpenAPI document lists the 429. Behind a load balancer, tell Symfony which proxies to trust with `Request::setTrustedProxies()`, or every caller counts as the balancer's address.
 
+## Conditional requests
+
+Every successful `GET` answers with a strong `ETag` hashed from its body. A client that sends it back in `If-None-Match` gets a `304 Not Modified` with no body when nothing changed, so polling a resource costs a header instead of a download. Browsers do this on their own; other clients keep the ETag next to their copy. An action that sets its own `ETag` keeps it.
+
+To stop two clients overwriting each other's changes, have a write check `If-Match` against the resource as it is now:
+
+```php
+#[Put('/notes/{id}', name: 'notes.update')]
+public function update(int $id, UpdateNoteInput $input, Preconditions $preconditions): Note
+{
+    $note = $this->notes->find($id);
+    $preconditions->check($note);   // 412 when the note changed since the client read it
+
+    // ...
+}
+```
+
+Pass `check()` the same object the `GET` route returns, so its ETag matches the one the client has. A stale ETag answers 412, and `If-Match: *` or a list containing the current ETag goes ahead. A request without `If-Match` goes ahead too, unless you call `check($note, required: true)`, which answers 428. The OpenAPI document lists the 412 and 428 for actions that take `Preconditions`. Browsers on another origin can read the ETag only once `ETag` is in `exposed_headers` in `config/cors.php`.
+
 ## Cache
 
 Type-hint `Legaci\Cache\Cache` to keep values between requests:

@@ -39,6 +39,11 @@ final class Contract
         }
 
         $status = (string) $response->getStatusCode();
+
+        // A 304 to a GET means the client's copy is current; HTTP defines it for every GET.
+        if ($status === '304' && $method === 'get' && (string) $response->getContent() === '') {
+            return [];
+        }
         $documented = $operation['responses'][$status] ?? null;
 
         if ($documented === null) {

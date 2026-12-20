@@ -52,6 +52,7 @@ class Kernel
             // Errors too, so a browser on another origin can read a 401 or 422.
             $cors->decorate($request, $response);
             $this->announceDeprecation($request, $response);
+            $this->answerConditionally($request, $response);
 
             if ($this->app->make('config')->get('logging.requests', false)) {
                 $this->logRequest($request, $response, $started);
@@ -102,6 +103,24 @@ class Kernel
         if ($sunset !== null) {
             $response->headers->set('Sunset', gmdate('D, d M Y H:i:s', $sunset).' GMT');
         }
+    }
+
+    /**
+     * Give a successful GET a strong ETag from its body, and answer 304
+     * without the body when If-None-Match already names it, so a client
+     * re-reads only what changed.
+     */
+    protected function answerConditionally(Request $request, Response $response): void
+    {
+        if (! $request->isMethodCacheable() || $response->getStatusCode() !== 200) {
+            return;
+        }
+
+        if ($response->getEtag() === null && is_string($content = $response->getContent())) {
+            $response->headers->set('ETag', Preconditions::tagFor($content));
+        }
+
+        $response->isNotModified($request);
     }
 
     protected function renderException(Request $request, Throwable $e): Response

@@ -11,6 +11,7 @@ use Legaci\Auth\Authorize;
 use Legaci\Config\Repository;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Input;
+use Legaci\Http\Preconditions;
 use Legaci\Http\Throttle;
 use Legaci\Modules\Modules;
 use Legaci\Pagination\CursorMeta;
@@ -239,6 +240,13 @@ final class Generator
         foreach ($middleware as $item) {
             if (str_starts_with($item, Throttle::class.':')) {
                 $responses['429'] = $this->errorResponse('Too many requests; wait the seconds in the Retry-After header.', 'Problem');
+            }
+        }
+
+        foreach ($function->getParameters() as $parameter) {
+            if ($parameter->getType() instanceof ReflectionNamedType && $parameter->getType()->getName() === Preconditions::class) {
+                $responses['412'] = $this->errorResponse('The resource changed since the ETag in If-Match.', 'Problem');
+                $responses['428'] = $this->errorResponse('The If-Match header is required.', 'Problem');
             }
         }
 
