@@ -2,6 +2,12 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- A readiness route: `withRouting(ready: '/ready')` checks the database, the cache store, and Redis when the queue uses it, and answers 503 naming the failing check when one fails. Apps add their own checks with `Health::check()`. The existing `health` route stays the liveness check.
+
 ## 0.8.0 - 2026-12-20
 
 ### Added

@@ -4,12 +4,14 @@ namespace Legaci\Core;
 
 use Closure;
 use InvalidArgumentException;
+use Legaci\Health\Health;
 use Legaci\Http\Middleware;
 use Legaci\Http\Request;
 use Legaci\Modules\Modules;
 use Legaci\OpenApi\Generator;
 use Legaci\Routing\ApiVersions;
 use Legaci\Routing\Router;
+use Symfony\Component\HttpFoundation\JsonResponse;
 
 class ApplicationBuilder
 {
@@ -23,16 +25,33 @@ class ApplicationBuilder
      * $controllers is a directory inside app/ whose *Controller.php classes
      * declare routes with attributes. $routes is an optional file of routes
      * defined in code. Both get the "api" middleware group and $prefix.
-     * $health registers a GET route that answers {"status": "ok"}, and
-     * $openapi a GET route that serves the OpenAPI document. With
+     * $health registers a GET route that answers {"status": "ok"} as long
+     * as PHP runs, for liveness probes. $ready registers a GET route that
+     * runs the Health checks and answers 503 when any fails, for readiness
+     * probes and load balancers. $openapi registers a GET route that serves
+     * the OpenAPI document. With
      * ->withModules(), each module's controllers are discovered too, under
      * the module's own prefix and host.
      */
-    public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = '', ?string $openapi = null): static
+    public function withRouting(?string $controllers = null, ?string $routes = null, ?string $health = null, string $prefix = '', ?string $openapi = null, ?string $ready = null): static
     {
-        $this->app->booted(function (Router $router) use ($controllers, $routes, $health, $prefix, $openapi) {
+        $this->app->booted(function (Router $router) use ($controllers, $routes, $health, $prefix, $openapi, $ready) {
             if ($health !== null) {
                 $router->get($health, fn () => ['status' => 'ok'])->name('health');
+            }
+
+            if ($ready !== null) {
+                $router->get($ready, function (Health $health) {
+                    $checks = $health->run();
+                    $ok = ! in_array(false, $checks, true);
+
+                    // Which check failed is public; why is only in the log.
+                    return new JsonResponse(
+                        ['status' => $ok ? 'ok' : 'failing', 'checks' => array_map(fn (bool $passed) => $passed ? 'ok' : 'failing', $checks)],
+                        $ok ? 200 : 503,
+                        ['Cache-Control' => 'no-store'],
+                    );
+                })->name('ready');
             }
 
             if ($openapi !== null) {

@@ -766,6 +766,30 @@ Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php
 
 While the cache exists, new or changed controllers aren't picked up, so don't run it in development, and run `php legaci optimize:clear` if you did. Routes defined in code, such as the health check or a routes file, are still checked against the cache, and the routes recompile when they differ.
 
+### Health checks
+
+`withRouting()` takes two health routes, for the two questions an orchestrator such as Kubernetes or a load balancer asks:
+
+```php
+->withRouting(controllers: __DIR__.'/../app', health: '/up', ready: '/ready')
+```
+
+`/up` answers `{"status": "ok"}` whenever PHP can answer at all, so use it as the liveness probe: if it fails, restart the worker. `/ready` checks what the app needs to serve requests, and answers 503 when any check fails, so use it as the readiness probe: if it fails, send traffic elsewhere until it recovers. Restarting a worker doesn't fix a database that's down, so keep the two apart.
+
+```json
+{"status": "failing", "checks": {"database": "ok", "cache": "ok", "payments": "failing"}}
+```
+
+Legaci checks the database and the cache store, and Redis when the queue uses it. The response names a failing check but not why, since it's public; the reason goes to the log. Add your own checks in a service provider's `boot()`, with their dependencies injected; a check fails by throwing or returning `false`:
+
+```php
+public function boot(Health $health): void
+{
+    $health->check('payments', fn (PaymentGateway $gateway) => $gateway->ping());
+    $health->forget('database'); // an API without a database
+}
+```
+
 ## Long-running workers
 
 Legaci runs in [FrankenPHP](https://frankenphp.dev)'s worker mode, where the app boots once and stays in memory to serve many requests. The starter app's `public/index.php` detects worker mode by itself, so on your server you only start FrankenPHP with it as the worker:
