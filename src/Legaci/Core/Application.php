@@ -34,7 +34,7 @@ use Legaci\Schedule\ScheduleServiceProvider;
  */
 class Application extends Container
 {
-    public const VERSION = '0.8.0';
+    public const VERSION = '0.9.0';
 
     protected string $basePath;
 
