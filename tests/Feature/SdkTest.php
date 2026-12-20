@@ -6,6 +6,7 @@ use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Core\Application;
 use Legaci\Routing\Router;
 use Legaci\Sdk\TypeScriptGenerator;
+use Legaci\Validation\Rules\ListOf;
 use PHPUnit\Framework\TestCase;
 use Tests\Fixtures\Orders\OrderController;
 
@@ -20,6 +21,9 @@ class SdkTest extends TestCase
         $router->registerController(OrderController::class);
         $router->delete('/orders/{id}', fn (int $id): null => null);
         $router->get('/files/{path}/`raw`', fn (string $path): string => $path)->name('files.raw');
+        $router->get('/orders/{id}/updates', #[ListOf(\Tests\Fixtures\Orders\OrderOutput::class)] function (int $id): \Generator {
+            yield [];
+        })->name('orders.updates');
 
         return $app->make(TypeScriptGenerator::class)->generate();
     }
@@ -51,6 +55,12 @@ class SdkTest extends TestCase
     public function test_operations_become_typed_client_methods(): void
     {
         $code = $this->generate();
+
+        // A stream is an async generator of typed events, with their dates revived like any response's.
+        $this->assertStringContainsString(
+            "  async *ordersUpdates(id: number): AsyncGenerator<ServerSentEvent<OrderOutput>> {\n    yield* this.#stream<OrderOutput>('GET', `/orders/\${encodeURIComponent(String(id))}/updates`, {}, {\"ref\":\"OrderOutput\"});",
+            $code,
+        );
 
         $this->assertStringContainsString(
             "  async ordersStore(body: OrderInput): Promise<OrderOutput> {\n    return this.#send<OrderOutput>('POST', `/orders`, { body }, {\"ref\":\"OrderOutput\"});",

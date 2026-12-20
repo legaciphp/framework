@@ -182,6 +182,15 @@ Each schema becomes an interface or type, and each route a method named after it
 
 Date-time fields in responses arrive as `Date` objects, including inside nested objects and lists. Date fields in input accept a `Date`, sent as an ISO 8601 string in UTC, or a string. For a date-only field, such as a delivery day, send a string like `'2026-12-24'`: a `Date` made at local midnight can fall on the previous day in UTC.
 
+A [streaming route](#streaming-responses) becomes an async generator of typed events, read as they arrive. Breaking out of the loop closes the connection, which stops the action's generator on the server, and an `error` event throws `ApiError`:
+
+```ts
+for await (const { event, data } of api.importsProgress(3)) {
+    if (event === 'done') break;
+    console.log(data.rows_done);
+}
+```
+
 For a whole frontend built on it, start from the [Nuxt starter kit](https://github.com/legaciphp/nuxt), which keeps the token in an httpOnly cookie on its server.
 
 ## API versions

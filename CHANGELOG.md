@@ -7,6 +7,7 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 ### Added
 
 - Streaming responses: an action that returns a `Generator` streams server-sent events, one per yielded value, named by its key. The request's state, trace span, and metrics last until the last event is sent; an exception mid-stream is sent as an `error` event; and a client that disconnects stops the generator. `#[ListOf]` types each event's data in the OpenAPI document, `TestResponse::events()` reads the events in tests, and contract checks validate them.
+- The TypeScript client streams events: a streaming route becomes an async generator of typed `ServerSentEvent`s with their dates revived. Leaving the loop closes the connection, and an `error` event throws `ApiError`.
 - CI tests on PHP 8.5 and 8.6.
 
 ## 0.9.0 - 2026-12-20
