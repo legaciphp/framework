@@ -88,3 +88,15 @@ If tracing is on, upgrade queue workers before web servers. Jobs queued with tra
 Require `"legaci/framework": "^0.10"` in your app's `composer.json` and run `composer update`. Nothing breaks: an action that returned a generator before would have been sent as a JSON object, and now streams instead.
 
 Regenerate your TypeScript client with `php legaci sdk:typescript` to get methods for streaming routes.
+
+## From 0.10 to 0.11
+
+Require `"legaci/framework": "^0.11"` in your app's `composer.json` and run `composer update`.
+
+### Numbers and booleans answer as JSON
+
+An action declared to return `int`, `float`, or `bool` now answers with `application/json`, such as `42` or `false`, instead of `text/plain`. A number's body reads the same, but `true` and `false` were `1` and an empty body before. Regenerate your TypeScript client with `php legaci sdk:typescript`: these methods now return `number` or `boolean`, not `string`. Actions that return a `string` are unchanged.
+
+### Subclasses of Connection or RowMapper
+
+`Connection::fetch()`, `fetchOne()`, `fetchPage()`, and `mapRow()` take a new last parameter, `array $with = []`, and `RowMapper::map()` takes `array $relations = []`. If your app extends either class and overrides these methods, add the parameter to your overrides.
