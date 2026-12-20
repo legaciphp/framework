@@ -54,6 +54,7 @@ final class Worker
         try {
             while (! $this->stopping) {
                 $line = $this->runNext($queues);
+                $this->telemetry->flushMetricsIfDue();
 
                 if ($line === null) {
                     if ($stopWhenEmpty) {
@@ -123,6 +124,7 @@ final class Worker
             'legaci.job.attempt' => $job['attempts'],
         ]) : null;
         $scope = $span?->activate();
+        $error = null;
 
         try {
             $object = @unserialize($job['payload']);
@@ -152,6 +154,7 @@ final class Worker
 
             return sprintf('Processed %s in %.1f ms', $label, (hrtime(true) - $started) / 1e6);
         } catch (Throwable $e) {
+            $error = $e::class;
             $this->app->make(Handler::class)->report($e);
 
             if ($span !== null) {
@@ -179,6 +182,17 @@ final class Worker
         } finally {
             $scope?->detach();
             $span?->end();
+
+            if ($this->telemetry->metrics) {
+                $this->telemetry->record('messaging.process.duration', (hrtime(true) - $started) / 1e9, [
+                    'messaging.system' => 'legaci',
+                    'messaging.operation.name' => 'process',
+                    'messaging.destination.name' => $job['queue'],
+                    'legaci.job.class' => is_object($object) ? $object::class : null,
+                    'error.type' => $error,
+                ]);
+            }
+
             // The next job starts from the state the app booted with.
             $this->app->flushRequestState();
 

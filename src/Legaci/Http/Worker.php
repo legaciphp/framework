@@ -46,19 +46,14 @@ final class Worker
         $handler = function () use (&$app) {
             $app->handleRequest(Request::capture());
         };
-        // PHP's OpenTelemetry SDK exports metrics only when the process ends,
-        // which a worker rarely does, so export them on the SDK's interval.
         $metrics = $app->make(Telemetry::class)->metrics;
-        $flushEvery = (int) ($_SERVER['OTEL_METRIC_EXPORT_INTERVAL'] ?? getenv('OTEL_METRIC_EXPORT_INTERVAL') ?: 60000) * 1_000_000;
-        $nextFlush = hrtime(true) + $flushEvery;
 
         for ($handled = 0; $this->maxRequests === 0 || $handled < $this->maxRequests; $handled++) {
             $keepRunning = \frankenphp_handle_request($handler);
 
             // After the response is sent, so no client waits on the export.
-            if ($metrics && hrtime(true) >= $nextFlush) {
-                $app->make(Telemetry::class)->flushMetrics();
-                $nextFlush = hrtime(true) + $flushEvery;
+            if ($metrics) {
+                $app->make(Telemetry::class)->flushMetricsIfDue();
             }
 
             if ($this->freshApp) {

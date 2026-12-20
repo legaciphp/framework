@@ -34,9 +34,16 @@ final class Telemetry
 
     public readonly bool $metrics;
 
+    /** Whether either is on: the one check a hot path makes when both are off. */
+    public readonly bool $on;
+
+    /** When a long-running worker last exported metrics, shared by every app in the process like the SDK's meter provider */
+    private static int $lastFlush = 0;
+
     private ?TracerInterface $tracer = null;
 
-    private ?HistogramInterface $requestDuration = null;
+    /** @var array<string, HistogramInterface> By metric name */
+    private array $histograms = [];
 
     private MeterProviderInterface $meterProvider;
 
@@ -57,14 +64,20 @@ final class Telemetry
             $this->tracer = $tracerProvider->getTracer('legaci', Application::VERSION);
         }
 
+        $this->on = $this->tracing || $this->metrics;
+
         if ($this->metrics) {
-            // The standard HTTP server metric; its count is the request count.
-            $this->requestDuration = $this->meterProvider->getMeter('legaci', Application::VERSION)->createHistogram(
-                'http.server.request.duration',
-                's',
-                'Duration of HTTP server requests.',
-                ['ExplicitBucketBoundaries' => [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]],
-            );
+            $meter = $this->meterProvider->getMeter('legaci', Application::VERSION);
+            // OpenTelemetry's standard metrics, with its advised buckets; each one's count is how many there were.
+            $seconds = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10];
+
+            foreach ([
+                'http.server.request.duration' => ['Duration of HTTP server requests.', $seconds],
+                'messaging.process.duration' => ['Duration of processing queued jobs.', $seconds],
+                'db.client.operation.duration' => ['Duration of database queries.', [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]],
+            ] as $name => [$description, $buckets]) {
+                $this->histograms[$name] = $meter->createHistogram($name, 's', $description, ['ExplicitBucketBoundaries' => $buckets]);
+            }
         }
     }
 
@@ -127,25 +140,48 @@ final class Telemetry
     }
 
     /**
-     * Count a request and how long it took. Call it only when $metrics.
+     * Record how long a request, job, or query took, by its metric:
+     * http.server.request.duration, messaging.process.duration, or
+     * db.client.operation.duration. Call it only when $metrics.
      *
-     * @param  array<non-empty-string, int|string>  $attributes
+     * @param  array<non-empty-string, int|string|null>  $attributes
      */
-    public function recordRequest(float $seconds, array $attributes): void
+    public function record(string $metric, float $seconds, array $attributes): void
     {
-        assert($this->requestDuration !== null);
-        $this->requestDuration->record($seconds, $attributes);
+        $this->histograms[$metric]->record($seconds, $attributes);
     }
 
     /**
      * Export the metrics recorded so far. PHP's SDK exports metrics only
      * when told to or when the process ends, so a long-running worker calls
-     * this on an interval.
+     * flushMetricsIfDue() between requests or jobs.
      */
     public function flushMetrics(): void
     {
         if ($this->metrics && method_exists($this->meterProvider, 'forceFlush')) {
             $this->meterProvider->forceFlush();
+        }
+    }
+
+    /**
+     * Export metrics when OTEL_METRIC_EXPORT_INTERVAL milliseconds (60
+     * seconds by default) have passed since the last export. Call it when
+     * no client is waiting, such as after a response is sent.
+     */
+    public function flushMetricsIfDue(): void
+    {
+        if (! $this->metrics) {
+            return;
+        }
+
+        $now = hrtime(true);
+        $every = (int) ($_SERVER['OTEL_METRIC_EXPORT_INTERVAL'] ?? getenv('OTEL_METRIC_EXPORT_INTERVAL') ?: 60000) * 1_000_000;
+
+        if (self::$lastFlush === 0) {
+            self::$lastFlush = $now;
+        } elseif ($now - self::$lastFlush >= $every) {
+            $this->flushMetrics();
+            self::$lastFlush = $now;
         }
     }
 }

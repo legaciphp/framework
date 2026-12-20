@@ -264,7 +264,7 @@ class Connection implements Resettable
 
     protected function run(string $sql, array $bindings): \PDOStatement
     {
-        return $this->telemetry?->tracing ? $this->traced($sql, $bindings) : $this->statement($sql, $bindings);
+        return $this->telemetry?->on ? $this->observed($sql, $bindings) : $this->statement($sql, $bindings);
     }
 
     /**
@@ -293,30 +293,43 @@ class Connection implements Resettable
     }
 
     /**
-     * Run a statement inside a client span. The span carries the SQL with
-     * its placeholders, never the bound values, which may be personal data.
+     * Run a statement inside a client span, when tracing is on, and record
+     * how long it took, when metrics are on. The span carries the SQL with
+     * its placeholders, never the bound values, which may be personal data;
+     * the metric carries only the operation, so each query isn't its own
+     * series.
      *
      * @param  array<int|string, mixed>  $bindings
      */
-    private function traced(string $sql, array $bindings): \PDOStatement
+    private function observed(string $sql, array $bindings): \PDOStatement
     {
         assert($this->telemetry !== null);
+        $started = hrtime(true);
         $operation = strtoupper(strtok(ltrim($sql), " \n\t(") ?: 'QUERY');
-        $span = $this->telemetry->start($operation, SpanKind::KIND_CLIENT, [
+        $attributes = [
             'db.system.name' => $this->driver() === 'pgsql' ? 'postgresql' : $this->driver(),
             'db.operation.name' => $operation,
             'db.namespace' => $this->config['database'] ?? null,
-            'db.query.text' => $sql,
-        ]);
+        ];
+        $span = $this->telemetry->tracing ? $this->telemetry->start($operation, SpanKind::KIND_CLIENT, $attributes + ['db.query.text' => $sql]) : null;
+        $error = null;
 
         try {
             return $this->statement($sql, $bindings);
         } catch (Throwable $e) {
-            $this->telemetry->fail($span, $e);
+            $error = $e::class;
+
+            if ($span !== null) {
+                $this->telemetry->fail($span, $e);
+            }
 
             throw $e;
         } finally {
-            $span->end();
+            $span?->end();
+
+            if ($this->telemetry->metrics) {
+                $this->telemetry->record('db.client.operation.duration', (hrtime(true) - $started) / 1e9, $attributes + ($error !== null ? ['error.type' => $error] : []));
+            }
         }
     }
 

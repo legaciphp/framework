@@ -77,6 +77,9 @@ class TelemetryTest extends TestCase
     /** @var ArrayObject<int, ImmutableSpan> Spans as they finish */
     private ArrayObject $finished;
 
+    /** Replaces the tracing-only telemetry when set before the app is made */
+    private ?Telemetry $telemetry = null;
+
     /** @var list<array<string, string>> Headers of each webhook sent */
     private array $sent = [];
 
@@ -85,7 +88,7 @@ class TelemetryTest extends TestCase
         $app = new Application(sys_get_temp_dir().'/legaci-telemetry-test');
         $this->finished = new ArrayObject();
         $exporter = new InMemoryExporter($this->finished);
-        $app->instance(Telemetry::class, new Telemetry(new TracerProvider(new SimpleSpanProcessor($exporter)), propagator: TraceContextPropagator::getInstance()));
+        $app->instance(Telemetry::class, $this->telemetry ?? new Telemetry(new TracerProvider(new SimpleSpanProcessor($exporter)), propagator: TraceContextPropagator::getInstance()));
         config([
             'database' => ['driver' => 'sqlite', 'database' => ':memory:'],
             'logging' => ['path' => '/dev/null'],
@@ -216,40 +219,77 @@ class TelemetryTest extends TestCase
         $this->assertSame($spans[CountNotes::class]->getSpanId(), $spans['select count(*) from notes']->getParentSpanId());
     }
 
-    public function test_each_request_is_counted_and_timed_by_route_and_status_even_with_tracing_off(): void
+    public function test_requests_jobs_and_queries_are_counted_and_timed_even_with_tracing_off(): void
     {
         $exporter = new MetricExporter();
-        $telemetry = new Telemetry(new NoopTracerProvider(), MeterProvider::builder()->addReader(new ExportingReader($exporter))->build());
-        $this->app()->instance(Telemetry::class, $telemetry);
+        $this->telemetry = $telemetry = new Telemetry(new NoopTracerProvider(), MeterProvider::builder()->addReader(new ExportingReader($exporter))->build());
 
         $this->get('/notes/7');
         $this->get('/notes/7');
         $this->withoutContractChecks()->get('/slow');
         $this->withoutContractChecks()->get('/broken');
         $this->get('/nowhere/at/all');
-        $this->assertArrayNotHasKey('GET /notes/{id}', $this->spans(), 'No request spans with tracing off.');
+        $this->app()->make(Queue::class)->push(new ArchiveNote(7));
+        $this->app()->make(Queue::class)->push(new FailsToArchive());
+        $this->app()->make(Worker::class)->work(['default'], fn () => null, stopWhenEmpty: true);
+        $this->assertSame([], $this->spans(), 'No spans with tracing off.');
         $this->assertSame([], $exporter->collect(), 'Metrics wait for an export.');
         $telemetry->flushMetrics();
 
-        [$metric] = $exporter->collect();
-        $this->assertSame(['http.server.request.duration', 's'], [$metric->name, $metric->unit]);
-        $points = $sums = [];
-        foreach ($metric->data->dataPoints as $point) {
-            $attributes = $point->attributes->toArray();
-            ksort($attributes);
-            $points[] = [$attributes, $point->count];
-            $sums[$attributes['http.route'] ?? ''] = $point->sum;
-            $this->assertGreaterThan(0, $point->sum);
-            $this->assertSame([0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10], $point->explicitBounds);
+        $metrics = [];
+        foreach ($exporter->collect() as $metric) {
+            $this->assertSame('s', $metric->unit);
+            foreach ($metric->data->dataPoints as $point) {
+                $attributes = $point->attributes->toArray();
+                ksort($attributes);
+                $metrics[$metric->name][] = [$attributes, $point->count, $point->sum, $point->explicitBounds];
+            }
         }
+        $counts = fn (string $name) => array_map(fn (array $point) => [$point[0], $point[1]], $metrics[$name]);
 
         $this->assertSame([
             [['http.request.method' => 'GET', 'http.response.status_code' => 200, 'http.route' => '/notes/{id}', 'url.scheme' => 'http'], 2],
             [['http.request.method' => 'GET', 'http.response.status_code' => 200, 'http.route' => '/slow', 'url.scheme' => 'http'], 1],
             [['error.type' => '500', 'http.request.method' => 'GET', 'http.response.status_code' => 500, 'http.route' => '/broken', 'url.scheme' => 'http'], 1],
             [['http.request.method' => 'GET', 'http.response.status_code' => 404, 'url.scheme' => 'http'], 1],
-        ], $points, "A path that matches no route isn't recorded, so stray paths can't add series.");
-        $this->assertEqualsWithDelta(0.02, $sums['/slow'], 0.015, 'Durations are in seconds.');
+        ], $counts('http.server.request.duration'), "A path that matches no route isn't recorded, so stray paths can't add series.");
+        $this->assertEqualsWithDelta(0.02, $metrics['http.server.request.duration'][1][2], 0.015, 'Durations are in seconds.');
+        $this->assertSame([0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10], $metrics['http.server.request.duration'][0][3]);
+
+        $job = ['messaging.destination.name' => 'default', 'messaging.operation.name' => 'process', 'messaging.system' => 'legaci'];
+        $this->assertSame([
+            [['legaci.job.class' => ArchiveNote::class] + $job, 1],
+            [['error.type' => RuntimeException::class, 'legaci.job.class' => FailsToArchive::class] + $job, 1],
+        ], $counts('messaging.process.duration'));
+
+        // Including the queue's own queries; by operation, never by SQL, so each query isn't its own series.
+        $queries = array_column(array_column($metrics['db.client.operation.duration'], 0), null, 'db.operation.name');
+        ksort($queries);
+        $this->assertSame(['DELETE', 'INSERT', 'SELECT', 'UPDATE'], array_keys($queries));
+        $this->assertSame(['db.namespace' => ':memory:', 'db.operation.name' => 'SELECT', 'db.system.name' => 'sqlite'], $queries['SELECT']);
+        $this->assertSame([0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10], $metrics['db.client.operation.duration'][0][3]);
+    }
+
+    public function test_a_long_running_worker_exports_metrics_once_its_interval_passes(): void
+    {
+        $exporter = new MetricExporter();
+        $telemetry = new Telemetry(new NoopTracerProvider(), MeterProvider::builder()->addReader(new ExportingReader($exporter))->build());
+        $_SERVER['OTEL_METRIC_EXPORT_INTERVAL'] = '50';
+
+        try {
+            $telemetry->flushMetricsIfDue();
+            usleep(60_000);
+            $telemetry->flushMetricsIfDue();
+            $telemetry->record('http.server.request.duration', 0.01, ['http.request.method' => 'GET']);
+            $telemetry->flushMetricsIfDue();
+            $this->assertSame([], $exporter->collect(), 'It just exported, so it waits for the next interval.');
+
+            usleep(60_000);
+            $telemetry->flushMetricsIfDue();
+            $this->assertSame(['http.server.request.duration'], array_map(fn ($metric) => $metric->name, $exporter->collect()));
+        } finally {
+            unset($_SERVER['OTEL_METRIC_EXPORT_INTERVAL']);
+        }
     }
 
     public function test_without_an_sdk_telemetry_is_off(): void

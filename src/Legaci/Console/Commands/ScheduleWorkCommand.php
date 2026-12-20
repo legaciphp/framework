@@ -5,6 +5,7 @@ namespace Legaci\Console\Commands;
 use DateTimeImmutable;
 use Legaci\Console\Command;
 use Legaci\Schedule\Schedule;
+use Legaci\Telemetry\Telemetry;
 
 class ScheduleWorkCommand extends Command
 {
@@ -32,6 +33,8 @@ class ScheduleWorkCommand extends Command
 
             if (! $this->stopping()) {
                 $schedule->run(new DateTimeImmutable(), fn (string $line) => $this->line($line));
+                // This process rarely ends, which is when PHP's SDK would export metrics.
+                app(Telemetry::class)->flushMetricsIfDue();
             }
         }
 

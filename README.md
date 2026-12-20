@@ -628,7 +628,15 @@ A request continues the trace its caller sent in a `traceparent` header. Queries
 
 Queueing a job opens a `send default` producer span, and the job carries its trace context. The job runs in its own trace, with a link back to that span, as OpenTelemetry's messaging conventions recommend, so a job retried hours later doesn't stretch the request's trace across those hours. Each scheduled task starts its own trace.
 
-For metrics, Legaci records the standard `http.server.request.duration` histogram, in seconds, which also counts requests. Each request is recorded with its method, scheme, status, and route, such as `/notes/{id}`, and a 5xx adds `error.type`. A request that matches no route is recorded without one, so stray paths can't add new series. PHP's SDK exports metrics only when the process ends, so a FrankenPHP worker exports them itself every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds (60 seconds by default), after a response is sent.
+For metrics, Legaci records three of OpenTelemetry's standard histograms, in seconds. Each also counts what it records, so it gives rates as well as latency:
+
+| Metric | Recorded with |
+|---|---|
+| `http.server.request.duration` | The method, scheme, status, and route, such as `/notes/{id}`; a 5xx adds `error.type` |
+| `messaging.process.duration` | The queue and the job's class; a job that throws adds `error.type`, its exception's class |
+| `db.client.operation.duration` | The database system and name, and the operation, such as `SELECT`; a failed query adds `error.type` |
+
+None of them carry anything that grows without bound, such as a path that matches no route or a query's SQL, so they can't flood your metrics backend with series. PHP's SDK exports metrics only when the process ends, so FrankenPHP workers, `queue:work`, and `schedule:work` export them themselves every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds (60 seconds by default), between requests and jobs.
 
 ## File uploads and storage
 

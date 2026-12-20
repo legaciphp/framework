@@ -8,6 +8,7 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 
 - A readiness route: `withRouting(ready: '/ready')` checks the database, the cache store, and Redis when the queue uses it, and answers 503 naming the failing check when one fails. Apps add their own checks with `Health::check()`. The existing `health` route stays the liveness check.
 - A queued job links to the request that queued it: pushing a job with tracing on opens a `send` producer span, and the job's span links back to it.
+- Job and query metrics: `messaging.process.duration` times each job by queue and class, and `db.client.operation.duration` times each query by operation, both with `error.type` on failures. `queue:work` and `schedule:work` export metrics on `OTEL_METRIC_EXPORT_INTERVAL`, as FrankenPHP workers do.
 
 ### Changed
 

@@ -35,7 +35,7 @@ class Kernel
      */
     public function handle(Request $request): Response
     {
-        return $this->telemetry->tracing || $this->telemetry->metrics ? $this->observed($request) : $this->respond($request);
+        return $this->telemetry->on ? $this->observed($request) : $this->respond($request);
     }
 
     /**
@@ -82,7 +82,7 @@ class Kernel
             }
 
             if ($this->telemetry->metrics) {
-                $this->telemetry->recordRequest((hrtime(true) - $started) / 1e9, $attributes);
+                $this->telemetry->record('http.server.request.duration', (hrtime(true) - $started) / 1e9, $attributes);
             }
 
             return $response;
