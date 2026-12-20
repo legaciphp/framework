@@ -62,3 +62,9 @@ To send webhooks to a receiver on your own machine, copy `config/webhooks.php` f
 Require `"legaci/framework": "^0.6"` in your app's `composer.json` and run `composer update`. Nothing breaks.
 
 To run scheduled tasks, including the framework's hourly prune of expired cache entries, have cron run `php legaci schedule:run` every minute on one or more servers, or keep `php legaci schedule:work` running where cron isn't available. Until then, nothing scheduled runs, as before.
+
+## From 0.6 to 0.7
+
+Require `"legaci/framework": "^0.7"` in your app's `composer.json` and run `composer update`. Nothing breaks unless your own code calls `Queue::delete()` or `Queue::release()`: pass them the job array `reserve()` returned instead of its ID.
+
+To use Redis for the cache or the queue, install the phpredis extension, copy `config/redis.php` from the [0.7 starter](https://github.com/legaciphp/legaci/tree/v0.7.0), and set `REDIS_URL` with `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis` in `.env`. Jobs already waiting in the `jobs` table stay there, so let a database worker finish them before you switch the queue.
