@@ -47,6 +47,9 @@ abstract class Module extends ServiceProvider
     /** @var array<string, class-string|array{class-string, string}> Abilities to their checks; see Legaci\Auth\Gate. */
     protected array $abilities = [];
 
+    /** @var list<class-string> #[Scheduled] tasks, run by `legaci schedule:run`. */
+    protected array $schedule = [];
+
     /** @var list<class-string> #[Webhook] payload classes the module sends, for the OpenAPI document. */
     protected array $webhooks = [];
 
@@ -115,6 +118,14 @@ abstract class Module extends ServiceProvider
     public function abilities(): array
     {
         return $this->abilities;
+    }
+
+    /**
+     * @return list<class-string>
+     */
+    public function schedule(): array
+    {
+        return $this->schedule;
     }
 
     /**

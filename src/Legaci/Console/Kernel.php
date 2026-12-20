@@ -18,6 +18,9 @@ use Legaci\Console\Commands\OptimizeCommand;
 use Legaci\Console\Commands\RouteListCommand;
 use Legaci\Console\Commands\SdkTypeScriptCommand;
 use Legaci\Console\Commands\ServeCommand;
+use Legaci\Console\Commands\ScheduleWorkCommand;
+use Legaci\Console\Commands\ScheduleRunCommand;
+use Legaci\Console\Commands\ScheduleListCommand;
 use Legaci\Console\Commands\TokenCreateCommand;
 use Legaci\Core\Application;
 use Legaci\Modules\Modules;
@@ -65,6 +68,9 @@ class Kernel
         TokenCreateCommand::class,
         MakeModuleCommand::class,
         ModulesCheckCommand::class,
+        ScheduleRunCommand::class,
+        ScheduleWorkCommand::class,
+        ScheduleListCommand::class,
     ];
 
     public function __construct(protected Application $app)

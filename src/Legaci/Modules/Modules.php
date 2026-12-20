@@ -7,6 +7,7 @@ use Legaci\Core\Application;
 use Legaci\Events\Events;
 use Legaci\Webhooks\Webhooks;
 use LogicException;
+use Legaci\Schedule\Schedule;
 
 /**
  * The app's domains and their modules, found in
@@ -79,6 +80,7 @@ final class Modules
         $events = $app->make(Events::class);
         $gate = $app->make(Gate::class);
         $webhooks = $app->make(Webhooks::class);
+        $schedule = $app->make(Schedule::class);
 
         foreach ($this->modules as $module) {
             foreach ($module->listeners() as $event => $listeners) {
@@ -93,6 +95,10 @@ final class Modules
 
             foreach ($module->webhooks() as $class) {
                 $webhooks->define($class);
+            }
+
+            foreach ($module->schedule() as $class) {
+                $schedule->add($class);
             }
         }
     }

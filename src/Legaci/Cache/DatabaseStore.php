@@ -10,8 +10,8 @@ use Legaci\Database\Connection;
  *     create table cache_entries (name varchar(255) primary key, value text not null, expires_at integer);
  *
  * Values are stored serialized, so keep the table out of reach of anyone
- * you wouldn't let run code. Expired rows read as missing and are replaced
- * when written again.
+ * you wouldn't let run code. Expired rows read as missing, and the
+ * scheduler's hourly prune deletes them.
  */
 final class DatabaseStore implements Store
 {
@@ -69,6 +69,14 @@ final class DatabaseStore implements Store
 
             return (int) unserialize($db->scalar("select value from {$this->table()} where name = ?", [$key]));
         });
+    }
+
+    /**
+     * Delete expired rows, which otherwise stay until their key is written again.
+     */
+    public function prune(): int
+    {
+        return $this->db->execute("delete from {$this->table()} where expires_at is not null and expires_at <= ?", [time()]);
     }
 
     private function table(): string

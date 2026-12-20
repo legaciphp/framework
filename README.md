@@ -698,6 +698,35 @@ Webhooks follow the [Standard Webhooks](https://www.standardwebhooks.com) spec, 
 
 Receivers on private networks, such as `127.0.0.1`, `10.0.0.0/8`, or the cloud metadata address `169.254.169.254`, are refused, because webhook URLs usually come from customers. To send to a receiver on your own machine during development, set `allow_private_networks` to `true` in `config/webhooks.php`. The OpenAPI document lists every module's events under `webhooks`, with their payloads, and the TypeScript client exports the payload types.
 
+## Scheduled tasks
+
+Run work on a timetable, such as a nightly report or pruning old rows. A task is an invokable class with `#[Scheduled]`, whose dependencies are injected when it runs:
+
+```php
+#[Scheduled(every: 'day', at: '03:00')]
+final class PruneOldExports
+{
+    public function __invoke(Connection $db): void { /* ... */ }
+}
+
+// ReportsModule
+protected array $schedule = [PruneOldExports::class];
+```
+
+`every` takes `minute`, `hour`, `day`, `week` (Sundays), or `month` (the 1st), and `at` takes `HH:MM`, or `:MM` for every hour. For anything else, give a cron expression, as in `#[Scheduled(cron: '*/15 8-18 * * 1-5')]`. Times are in `app.timezone`. Outside modules, add tasks in a service provider with `$schedule->add(PruneOldExports::class)`.
+
+Have cron run `php legaci schedule:run` every minute; it runs the tasks that are due, one after another:
+
+```
+* * * * * cd /var/www/app && php legaci schedule:run >> /dev/null 2>&1
+```
+
+Where cron isn't available, such as in a container, run `php legaci schedule:work` under a process manager instead; it does the same at the start of every minute until stopped. `schedule:list` shows each task and when it runs next.
+
+A task runs once a minute however many servers run the schedule, and never alongside its own previous run, which it skips instead. Both use locks in the cache, so with more than one server, keep the cache on the database store. A run that dies holds its lock for at most an hour. A task that fails is logged, the rest still run, and `schedule:run` exits with 1. Hand slow work to a [queue](#queues) job, so one task doesn't hold up the others.
+
+The framework schedules one task itself: every hour, it deletes expired entries from the database cache, such as old rate limit counts and idempotency keys, which otherwise stay in the table.
+
 ## Deploying
 
 Run `php legaci optimize` when you deploy. It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans `app/` or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
@@ -794,7 +823,7 @@ class SendReport extends Command
 }
 ```
 
-Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `migrate:rollback`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
+Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:module`, `modules:check`, `make:migration`, `migrate`, `migrate:rollback`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `schedule:run`, `schedule:work`, `schedule:list`, `token:create`, `optimize`, `openapi:export`, and `sdk:typescript`.
 
 ## Tests
 

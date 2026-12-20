@@ -190,6 +190,11 @@ class DatabaseDriversTest extends TestCase
         // A window that ended starts again at 1.
         $db->execute('update driver_cache set expires_at = ? where name = ?', [time() - 1, 'hits']);
         $this->assertSame([1, 2], [$store->increment('hits', 60), $store->increment('hits', 60)]);
+
+        // Pruning deletes only what expired: here, the stale value.
+        $store->put('forever', 'kept', null);
+        $this->assertSame(1, $store->prune());
+        $this->assertSame(['forever', 'hits'], array_column($db->select('select name from driver_cache order by name'), 'name'));
     }
 
     #[DataProvider('drivers')]

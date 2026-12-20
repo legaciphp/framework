@@ -6,6 +6,8 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 
 ### Added
 
+- Scheduled tasks: invokable `#[Scheduled]` classes, listed in a module's `$schedule`, run when due by `php legaci schedule:run` from cron, or by `schedule:work` where cron isn't available. Each runs once a minute across servers and never overlaps itself. `schedule:list` shows when each runs next.
+- The framework schedules an hourly prune of expired database cache entries, such as old rate limit counts and idempotency keys, which stayed in the table before.
 - CI runs the tests on PHP 8.2 and 8.4 against SQLite, MariaDB, and Postgres, and PHPStan at level 8, on every push and pull request. `composer analyse` runs PHPStan locally.
 
 ### Fixed

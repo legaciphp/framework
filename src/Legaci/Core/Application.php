@@ -24,6 +24,7 @@ use Legaci\Webhooks\WebhooksServiceProvider;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Dotenv\Dotenv;
+use Legaci\Schedule\ScheduleServiceProvider;
 
 /**
  * @phpstan-consistent-constructor
@@ -80,6 +81,7 @@ class Application extends Container
         $this->register(QueueServiceProvider::class);
         $this->register(MailServiceProvider::class);
         $this->register(WebhooksServiceProvider::class);
+        $this->register(ScheduleServiceProvider::class);
     }
 
     /**

@@ -72,4 +72,13 @@ final class Cache
     {
         return $this->store->increment($key, $seconds);
     }
+
+    /**
+     * Delete expired entries, for stores that keep them until then, and
+     * return how many went. The scheduler does this every hour.
+     */
+    public function prune(): int
+    {
+        return method_exists($this->store, 'prune') ? $this->store->prune() : 0;
+    }
 }
