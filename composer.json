@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.2",
         "league/flysystem": "^3.29",
+        "open-telemetry/api": "^1.14",
         "psr/container": "^2.0",
         "psr/log": "^3.0",
         "symfony/console": "^7.2",
@@ -23,6 +24,7 @@
         "ext-redis": "To use Redis for the cache and queue"
     },
     "require-dev": {
+        "open-telemetry/sdk": "^1.21",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5"
     },

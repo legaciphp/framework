@@ -2,6 +2,17 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- OpenTelemetry tracing: spans for each request, query, queued job, webhook delivery, and scheduled task, and requests continue the caller's `traceparent`. The framework now requires `open-telemetry/api`; tracing turns on when the app installs `open-telemetry/sdk` and an exporter, and costs nothing measurable when it's off.
+- OpenTelemetry metrics: the `http.server.request.duration` histogram counts and times every request by method, status, and route. A FrankenPHP worker exports metrics every `OTEL_METRIC_EXPORT_INTERVAL`, since PHP's SDK otherwise waits for the process to end.
+
+### Changed
+
+- `Http\Kernel`'s constructor and `DeliverWebhook::handle()` take a `Telemetry\Telemetry`, which the container passes in. A subclass of `Kernel` with its own constructor needs to pass it on.
+
 ## 0.7.1 - 2026-12-20
 
 ### Fixed

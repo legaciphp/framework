@@ -606,6 +606,28 @@ $logger->warning('Payment {id} was declined.', ['id' => $payment->id]);
 
 `config/logging.php` sets the `path`, a file or a stream such as `php://stderr` for containers; the `format`, `line` for people or `json` for log collectors; and the lowest `level` kept. Unexpected exceptions are logged at the error level; HTTP errors such as 404s and validation failures are answers, not faults, so they aren't. Set `requests` to log one info entry per request, such as `GET /notes 200 in 3.1 ms`, with its route and user. A log that can't be written goes to PHP's own error log instead of failing the request. Any other PSR-3 logger, such as Monolog, can replace it by binding `LoggerInterface` in a service provider.
 
+## Tracing and metrics
+
+Legaci reports traces and metrics with [OpenTelemetry](https://opentelemetry.io). It depends only on the OpenTelemetry API, so both stay off, and cost a boolean check per request, until the app installs the SDK and an exporter:
+
+```bash
+composer require open-telemetry/sdk open-telemetry/exporter-otlp
+```
+
+The SDK reads its settings from the environment, such as `OTEL_PHP_AUTOLOAD_ENABLED=true`, `OTEL_SERVICE_NAME=notes`, and `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318`. Legaci then opens these spans:
+
+| Span | Kind | Named like | Carries |
+|---|---|---|---|
+| Each request | server | `GET /notes/{id}` | the method, path, route and its name, and the status; a 5xx and its exception mark it failed |
+| Each query | client | `SELECT` | the SQL with its placeholders, never the bound values |
+| Each queued job | consumer | `App\Jobs\SendInvoice` | the queue, the job's ID, and its attempt; a thrown exception marks it failed |
+| Each webhook delivery | client | `POST` | the receiver's host, the event, and the status |
+| Each scheduled task | internal | `App\Tasks\NightlyReport` | its cron expression |
+
+A request continues the trace its caller sent in a `traceparent` header. Queries and deliveries nest under the request, job, or task that ran them. Webhook receivers get no `traceparent`, since they belong to other parties. Each job and task starts its own trace, and in a worker no span outlives its request or job.
+
+For metrics, Legaci records the standard `http.server.request.duration` histogram, in seconds, which also counts requests. Each request is recorded with its method, scheme, status, and route, such as `/notes/{id}`, and a 5xx adds `error.type`. A request that matches no route is recorded without one, so stray paths can't add new series. PHP's SDK exports metrics only when the process ends, so a FrankenPHP worker exports them itself every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds (60 seconds by default), after a response is sent.
+
 ## File uploads and storage
 
 Declare a file like any other input field, and check what it holds:

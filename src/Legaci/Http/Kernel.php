@@ -6,7 +6,12 @@ use Legaci\Auth\Auth;
 use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
 use Legaci\Pipeline\Pipeline;
+use Legaci\Routing\Route;
 use Legaci\Routing\Router;
+use Legaci\Telemetry\Telemetry;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use Legaci\Routing\ApiVersions;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +23,7 @@ class Kernel
         protected Application $app,
         protected Router $router,
         protected Middleware $middleware,
+        protected Telemetry $telemetry,
     ) {
     }
 
@@ -28,6 +34,65 @@ class Kernel
      * kernel can serve many requests in a long-running worker.
      */
     public function handle(Request $request): Response
+    {
+        return $this->telemetry->tracing || $this->telemetry->metrics ? $this->observed($request) : $this->respond($request);
+    }
+
+    /**
+     * Handle the request inside a server span, when tracing is on, and
+     * record its duration, when metrics are on. The span continues the
+     * caller's trace from its traceparent header and is the active span, so
+     * queries and other work inside nest under it. Its scope is detached
+     * however the request ends, so the next request in a worker starts with
+     * no span.
+     */
+    protected function observed(Request $request): Response
+    {
+        $started = hrtime(true);
+        // OpenTelemetry names a span with no known method "HTTP".
+        $method = $request->getMethod() ?: 'HTTP';
+        $span = $this->telemetry->tracing ? $this->telemetry->start($method, SpanKind::KIND_SERVER, [
+            'http.request.method' => $method,
+            'url.path' => $request->getPathInfo(),
+            'url.scheme' => $request->getScheme(),
+            'server.address' => $request->getHost(),
+            'user_agent.original' => $request->headers->get('User-Agent'),
+        ], $this->telemetry->extract($request->headers->all())) : null;
+        $scope = $span?->activate();
+
+        try {
+            $response = $this->respond($request);
+            $status = $response->getStatusCode();
+            $route = $request->attributes->get('_legaci_route');
+            // Requests that match no route stay out of http.route, so stray paths can't flood the metrics.
+            $attributes = ['http.request.method' => $method, 'url.scheme' => $request->getScheme(), 'http.response.status_code' => $status]
+                + ($route instanceof Route ? ['http.route' => $route->uri] : [])
+                + ($status >= 500 ? ['error.type' => (string) $status] : []);
+
+            if ($span !== null) {
+                if ($route instanceof Route) {
+                    $span->updateName("$method {$route->uri}")->setAttribute('legaci.route.name', $route->getName());
+                }
+
+                $span->setAttributes($attributes);
+
+                if ($status >= 500) {
+                    $span->setStatus(StatusCode::STATUS_ERROR);
+                }
+            }
+
+            if ($this->telemetry->metrics) {
+                $this->telemetry->recordRequest((hrtime(true) - $started) / 1e9, $attributes);
+            }
+
+            return $response;
+        } finally {
+            $scope?->detach();
+            $span?->end();
+        }
+    }
+
+    protected function respond(Request $request): Response
     {
         $started = hrtime(true);
         $this->app->instance(Request::class, $request);
@@ -143,7 +208,13 @@ class Kernel
     {
         $handler = $this->app->make(Handler::class);
         $handler->report($e);
+        $response = $handler->render($request, $e);
 
-        return $handler->render($request, $e);
+        // A 4xx is the client's mistake, not a failure of this service.
+        if ($this->telemetry->tracing && $response->getStatusCode() >= 500) {
+            $this->telemetry->fail(Span::getCurrent(), $e);
+        }
+
+        return $response;
     }
 }

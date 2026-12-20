@@ -17,6 +17,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Container\Container;
 use Legaci\Container\Resettable;
+use Legaci\Telemetry\Telemetry;
 use Legaci\Http\Kernel as HttpKernel;
 use Legaci\Http\Request;
 use Legaci\Routing\RoutingServiceProvider;
@@ -72,6 +73,7 @@ class Application extends Container
         $this->singleton(ConsoleKernel::class);
         $this->singleton(Events::class);
         $this->alias(Events::class, EventDispatcherInterface::class);
+        $this->singleton(Telemetry::class, fn () => new Telemetry());
 
         $this->register(RoutingServiceProvider::class);
         $this->register(DatabaseServiceProvider::class);

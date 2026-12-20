@@ -5,6 +5,8 @@ namespace Legaci\Queue;
 use Closure;
 use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
+use Legaci\Telemetry\Telemetry;
+use OpenTelemetry\API\Trace\SpanKind;
 use ReflectionClass;
 use RuntimeException;
 use Throwable;
@@ -19,7 +21,7 @@ final class Worker
 {
     private bool $stopping = false;
 
-    public function __construct(private Application $app, private Queue $queue)
+    public function __construct(private Application $app, private Queue $queue, private Telemetry $telemetry)
     {
     }
 
@@ -113,6 +115,14 @@ final class Worker
         $started = hrtime(true);
         $object = null;
         $label = "job #{$job['id']}";
+        $span = $this->telemetry->tracing ? $this->telemetry->start("process {$job['queue']}", SpanKind::KIND_CONSUMER, [
+            'messaging.system' => 'legaci',
+            'messaging.operation.type' => 'process',
+            'messaging.destination.name' => $job['queue'],
+            'messaging.message.id' => (string) $job['id'],
+            'legaci.job.attempt' => $job['attempts'],
+        ]) : null;
+        $scope = $span?->activate();
 
         try {
             $object = @unserialize($job['payload']);
@@ -124,6 +134,7 @@ final class Worker
             }
 
             $label = $object::class." (#{$job['id']})";
+            $span?->updateName($object::class)->setAttribute('legaci.job.class', $object::class);
             $tries = $this->tries($object);
 
             if ($job['attempts'] > $tries->times) {
@@ -136,6 +147,10 @@ final class Worker
             return sprintf('Processed %s in %.1f ms', $label, (hrtime(true) - $started) / 1e6);
         } catch (Throwable $e) {
             $this->app->make(Handler::class)->report($e);
+
+            if ($span !== null) {
+                $this->telemetry->fail($span, $e);
+            }
 
             if ($object !== null && $job['attempts'] < ($tries = $this->tries($object))->times) {
                 $delay = $tries->backoff($job['attempts']);
@@ -156,6 +171,8 @@ final class Worker
 
             return "Failed $label: {$e->getMessage()}";
         } finally {
+            $scope?->detach();
+            $span?->end();
             // The next job starts from the state the app booted with.
             $this->app->flushRequestState();
 

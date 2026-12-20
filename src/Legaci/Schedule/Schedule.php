@@ -8,6 +8,8 @@ use InvalidArgumentException;
 use Legaci\Cache\Cache;
 use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
+use Legaci\Telemetry\Telemetry;
+use OpenTelemetry\API\Trace\SpanKind;
 use ReflectionClass;
 use Throwable;
 
@@ -66,6 +68,7 @@ final class Schedule
         $failed = 0;
         $cache = $this->app->make(Cache::class);
         $minute = $now->format('YmdHi');
+        $telemetry = $this->app->make(Telemetry::class);
 
         foreach ($this->tasks as $class => $cron) {
             if (! $cron->isDue($now)) {
@@ -84,6 +87,8 @@ final class Schedule
             }
 
             $started = hrtime(true);
+            $span = $telemetry->tracing ? $telemetry->start($class, SpanKind::KIND_INTERNAL, ['legaci.schedule.cron' => $cron->expression]) : null;
+            $scope = $span?->activate();
 
             try {
                 $this->app->call([$this->app->make($class), '__invoke']);
@@ -91,8 +96,15 @@ final class Schedule
             } catch (Throwable $e) {
                 $failed++;
                 $this->app->make(Handler::class)->report($e);
+
+                if ($span !== null) {
+                    $telemetry->fail($span, $e);
+                }
+
                 $report("Failed $class: {$e->getMessage()}");
             } finally {
+                $scope?->detach();
+                $span?->end();
                 $cache->forget("legaci:schedule:$class:running");
                 // The next task starts from the state the app booted with.
                 $this->app->flushRequestState();

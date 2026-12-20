@@ -6,6 +6,8 @@ use Closure;
 use InvalidArgumentException;
 use Legaci\Container\Resettable;
 use Legaci\Pagination\Page;
+use Legaci\Telemetry\Telemetry;
+use OpenTelemetry\API\Trace\SpanKind;
 use PDO;
 use Throwable;
 
@@ -30,7 +32,7 @@ class Connection implements Resettable
     /**
      * @param  array{driver: string, database?: string, host?: string, port?: int|string, username?: string, password?: string, charset?: string, pragmas?: array<string, string|int>, options?: array<int, mixed>}  $config
      */
-    public function __construct(protected array $config, protected RowMapper $mapper = new RowMapper())
+    public function __construct(protected array $config, protected RowMapper $mapper = new RowMapper(), protected ?Telemetry $telemetry = null)
     {
     }
 
@@ -262,6 +264,14 @@ class Connection implements Resettable
 
     protected function run(string $sql, array $bindings): \PDOStatement
     {
+        return $this->telemetry?->tracing ? $this->traced($sql, $bindings) : $this->statement($sql, $bindings);
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $bindings
+     */
+    private function statement(string $sql, array $bindings): \PDOStatement
+    {
         $statement = $this->pdo()->prepare($sql);
 
         foreach ($bindings as $key => $value) {
@@ -280,6 +290,34 @@ class Connection implements Resettable
         $statement->execute();
 
         return $statement;
+    }
+
+    /**
+     * Run a statement inside a client span. The span carries the SQL with
+     * its placeholders, never the bound values, which may be personal data.
+     *
+     * @param  array<int|string, mixed>  $bindings
+     */
+    private function traced(string $sql, array $bindings): \PDOStatement
+    {
+        assert($this->telemetry !== null);
+        $operation = strtoupper(strtok(ltrim($sql), " \n\t(") ?: 'QUERY');
+        $span = $this->telemetry->start($operation, SpanKind::KIND_CLIENT, [
+            'db.system.name' => $this->driver() === 'pgsql' ? 'postgresql' : $this->driver(),
+            'db.operation.name' => $operation,
+            'db.namespace' => $this->config['database'] ?? null,
+            'db.query.text' => $sql,
+        ]);
+
+        try {
+            return $this->statement($sql, $bindings);
+        } catch (Throwable $e) {
+            $this->telemetry->fail($span, $e);
+
+            throw $e;
+        } finally {
+            $span->end();
+        }
     }
 
     /**
