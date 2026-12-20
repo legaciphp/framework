@@ -395,6 +395,37 @@ $db->table('notes')->where('id', $id)->update(['title' => $input->title]);
 
 If you'd rather use Eloquent models, [`legaci/eloquent`](https://github.com/legaciphp/eloquent) runs them on this same connection, with typed output classes for the API contract. See [Eloquent](https://legaci-php.mintlify.app/database/eloquent) in the docs.
 
+### Relations
+
+An output class takes related rows through its constructor too. An attribute says where they come from, and `with()` says which to load:
+
+```php
+final class Note
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+        #[BelongsTo('users', foreignKey: 'user_id')]
+        public User $author,
+        #[HasMany(Comment::class, 'comments', foreignKey: 'note_id', orderBy: 'created_at desc')]
+        public array $comments,
+        #[BelongsToMany(Tag::class, 'tags', pivot: 'note_tag', foreignPivotKey: 'note_id', relatedPivotKey: 'tag_id')]
+        public array $tags,
+    ) {
+    }
+}
+```
+
+```php
+$notes = $db->table('notes')->with('author', 'comments.user')->orderBy('id', 'desc')->page($page->page, $page->perPage, Note::class);
+```
+
+`fetch()`, `fetchOne()`, `page()`, and `cursorPage()` load each named relation with one query for all the rows at once, so 50 notes with their authors and comments take three queries, not 101. A dot reaches a relation's own relations: `comments.user` loads each comment's user too. Relations the query doesn't name are left unset, so the response leaves them out, and nothing loads behind your back later. Naming a relation the class doesn't have throws. The OpenAPI document and TypeScript client mark relations optional, such as `author?: User`, since each endpoint chooses which to send.
+
+To leave a relation unset, Legaci builds the object without running its constructor, so a class with relations must declare every constructor parameter as a property, as in the example; one that doesn't is refused when a relation is left out. Readonly classes work.
+
+`#[BelongsTo]` reads the foreign key from the row, which defaults to the parameter's name with `_id`, so `public User $user` reads `user_id`; make the parameter nullable when the key can be null. `#[HasMany]` and `#[BelongsToMany]` fill an `array`, ordered by `id` unless `orderBy` says otherwise, and type it in the OpenAPI document and the TypeScript client as a list of their class. `$db->fetch(Note::class, $sql, $bindings, with: ['author'])` and `$db->mapRows(Note::class, $rows, ['author'])` take the same names, for SQL you write and rows you've already read.
+
 ### Pagination
 
 Return a `Legaci\Pagination\Page` and name its item type with `#[ListOf]`. The OpenAPI document and the TypeScript client then get a precise type for each kind of page, such as `NotePage` with `data: Note[]`:
@@ -553,6 +584,35 @@ class UserTest extends TestCase
 `get($uri, $query)`, `post()`, `put()`, `patch()`, and `delete()` send requests, and `$this->app()` is the app they go to, for running migrations or inserting rows first. `actingAs($userId)` signs in with a real database token or JWT, so requests go through the same `auth` middleware as in production; with JWTs, `actingAs($id, ['role' => 'admin'])` adds claims. `withToken()` and `withHeaders()` set headers for the rest of the test, and `$this->url('invoices.show', ['id' => 7])` finds a named route's URL with its domain's and module's prefixes and host, so tests keep working when those change.
 
 Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnauthorized()`, `assertForbidden()`, `assertNotFound()`, `assertStatus()`, `assertInvalid()`, `assertJson($subset)`, `assertJsonPath()`, `assertJsonCount()`, and `assertHeader()`, and `json('data.0.name')` reads the body. A failed assertion prints the request and the response body, so a surprise 422 or 500 shows why. Every request goes to the same app, which forgets each request's state afterwards, as a worker does.
+
+### Factories
+
+A factory inserts rows with values that satisfy the table, so each test sets only what it's about:
+
+```php
+final class NoteFactory extends Factory
+{
+    protected string $table = 'notes';
+
+    protected function definition(int $n): array
+    {
+        return [
+            'title' => "Note $n",
+            'user_id' => fn () => $this->factory(UserFactory::class)->create()['id'],
+        ];
+    }
+
+    public function pinned(): static
+    {
+        return $this->state(['pinned' => true]);
+    }
+}
+
+$note = $this->factory(NoteFactory::class)->pinned()->create(['title' => 'Ship it']);
+$this->get("/notes/{$note['id']}")->assertJsonPath('title', 'Ship it');
+```
+
+`create()` returns the row as the database stored it, with its ID and column defaults, and `createMany(3)` makes several. `make()` returns the values without inserting them, such as for a request body. The test's values win over states, and states over the definition. A closure value runs only when nothing overrides it, with the row's values so far, so a note creates its own user unless the test passes a `user_id`. `$n` numbers each factory's rows across the test run, which keeps values such as emails unique. `php legaci make:factory Notes/Note` creates `NoteFactory` in the Notes module's `tests/Factories`, for the `notes` table.
 
 ### Contract checks
 

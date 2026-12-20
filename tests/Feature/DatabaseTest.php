@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use DateTimeImmutable;
+use Legaci\Database\Attributes\BelongsTo;
+use Legaci\Database\Attributes\HasMany;
 use Legaci\Database\Connection;
 use Legaci\Database\Migrator;
 use Legaci\Pagination\PageMeta;
+use LogicException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Tests\Fixtures\Relations\Comment;
+use Tests\Fixtures\Relations\Note;
 
 enum NoteStatus: int
 {
@@ -27,6 +32,30 @@ final class NoteRow
         public ?string $summary,
         public string $source = 'api',
     ) {
+    }
+}
+
+final class Team
+{
+    public function __construct(public int $id, #[HasMany(Player::class, 'players', foreignKey: 'team_id')] public array $players = [])
+    {
+    }
+}
+
+final readonly class Player
+{
+    public function __construct(public int $id, #[BelongsTo('teams')] public Team $team)
+    {
+    }
+}
+
+final class Captain
+{
+    public string $label;
+
+    public function __construct(public int $id, string $name, #[BelongsTo('teams')] public ?Team $team = null)
+    {
+        $this->label = "Captain $name";
     }
 }
 
@@ -215,5 +244,59 @@ class DatabaseTest extends TestCase
         unlink("$dir/2026_12_17_000000_forever.sql");
         $db->execute("delete from migrations where name = '2026_12_17_000000_forever'");
         $this->assertSame(['2026_12_17_000003_add_color', '2026_12_17_000002_add_tag', '2026_12_17_000001_create_tags'], $migrator->rollback());
+    }
+
+    public function test_relations_that_lead_back_load_as_deep_as_named(): void
+    {
+        $this->db->execute('create table teams (id integer primary key)');
+        $this->db->execute('create table players (id integer primary key, team_id integer not null)');
+        $this->db->insert('teams', ['id' => 1]);
+        $this->db->insert('players', ['id' => 7, 'team_id' => 1]);
+
+        $team = $this->db->table('teams')->with('players.team.players')->fetchOne(Team::class);
+
+        // Player is readonly, which building without its constructor must still fill.
+        $this->assertSame(7, $team->players[0]->team->players[0]->id);
+        $this->assertFalse(isset($team->players[0]->team->players[0]->team));
+    }
+
+    public function test_relations_refuse_unknown_names_missing_key_columns_and_missing_required_rows(): void
+    {
+        $this->db->execute('create table rel_users (id integer primary key, name text not null)');
+        $this->db->execute('create table rel_notes (id integer primary key, title text not null, author_id integer)');
+        $this->db->execute('create table rel_comments (id integer primary key, note_id integer not null, user_id integer not null, body text not null)');
+        $this->db->insert('rel_notes', ['title' => 'One', 'author_id' => 7]);
+        $this->db->insert('rel_comments', ['note_id' => 1, 'user_id' => 7, 'body' => 'Orphan']);
+
+        $failure = function (callable $load): string {
+            try {
+                $load();
+            } catch (LogicException $e) {
+                return $e->getMessage();
+            }
+
+            $this->fail('Expected a LogicException.');
+        };
+
+        try {
+            $this->db->table('rel_notes')->with('author', 'autor')->fetch(Note::class);
+            $this->fail('Expected an unknown relation to be refused.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('[Tests\Fixtures\Relations\Note] has no relation [autor]; it has author, comments, tags.', $e->getMessage());
+        }
+        $this->assertSame(
+            'Select the [author_id] column to load [Tests\Fixtures\Relations\Note::$author].',
+            $failure(fn () => $this->db->table('rel_notes')->select('id', 'title')->with('author')->fetch(Note::class)),
+        );
+        $this->assertSame(
+            'Cannot build [Tests\Feature\Captain] without some relations: its constructor parameter [$name] must be a promoted property, since the constructor doesn\'t run.',
+            $failure(fn () => $this->db->mapRow(Captain::class, ['id' => 1, 'name' => 'Ada'])),
+        );
+        $this->assertSame('Captain Ada', $this->db->mapRow(Captain::class, ['id' => 1, 'name' => 'Ada', 'team_id' => null], ['team'])->label, 'With every relation loaded, the constructor runs.');
+        $this->assertStringContainsString(
+            'no row was found for its relation [$user]',
+            $failure(fn () => $this->db->table('rel_comments')->with('user')->fetch(Comment::class)),
+            'A required relation whose row is gone fails loudly rather than building half an object.',
+        );
     }
 }

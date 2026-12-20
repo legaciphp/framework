@@ -3,6 +3,7 @@
 namespace Legaci\Console;
 
 use Legaci\Console\Commands\MakeControllerCommand;
+use Legaci\Console\Commands\MakeFactoryCommand;
 use Legaci\Console\Commands\MakeMigrationCommand;
 use Legaci\Console\Commands\MakeModuleCommand;
 use Legaci\Console\Commands\MigrateCommand;
@@ -54,6 +55,7 @@ class Kernel
         ServeCommand::class,
         RouteListCommand::class,
         MakeControllerCommand::class,
+        MakeFactoryCommand::class,
         OpenApiExportCommand::class,
         OptimizeCommand::class,
         OptimizeClearCommand::class,

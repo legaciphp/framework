@@ -12,6 +12,10 @@ use Legaci\Database\Migrator;
 use Legaci\Queue\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Fixtures\Relations\Author;
+use Tests\Fixtures\Relations\Comment;
+use Tests\Fixtures\Relations\Note;
+use Tests\Fixtures\Relations\Tag;
 
 final class DriverNote
 {
@@ -24,6 +28,20 @@ final class DriverUser
 {
     public function __construct(public int $id, public string $name)
     {
+    }
+}
+
+/** Counts the selects it runs, to show relations load in batches. */
+final class CountingConnection extends Connection
+{
+    /** @var list<string> */
+    public array $selects = [];
+
+    public function select(string $sql, array $bindings = []): array
+    {
+        $this->selects[] = $sql;
+
+        return parent::select($sql, $bindings);
     }
 }
 
@@ -40,10 +58,16 @@ class DatabaseDriversTest extends TestCase
         return ['sqlite' => ['sqlite'], 'mysql' => ['mysql'], 'pgsql' => ['pgsql']];
     }
 
-    private function connect(string $driver): Connection
+    /**
+     * @template T of Connection
+     *
+     * @param  class-string<T>  $class
+     * @return T
+     */
+    private function connect(string $driver, string $class = Connection::class): Connection
     {
         if ($driver === 'sqlite') {
-            return new Connection(['driver' => 'sqlite', 'database' => ':memory:']);
+            return new $class(['driver' => 'sqlite', 'database' => ':memory:']);
         }
 
         $url = getenv('LEGACI_TEST_'.strtoupper($driver));
@@ -54,7 +78,7 @@ class DatabaseDriversTest extends TestCase
 
         $parts = parse_url($url);
 
-        return new Connection([
+        return new $class([
             'driver' => $driver,
             'host' => $parts['host'] ?? '127.0.0.1',
             'port' => $parts['port'] ?? null,
@@ -121,6 +145,64 @@ class DatabaseDriversTest extends TestCase
         $this->assertSame('Late', $notes()->where('id', 5)->value('title'));
         $this->assertSame(1, $notes()->where('id', 5)->delete());
         $this->assertTrue($notes()->where('driver_notes.id', 4)->exists());
+    }
+
+    #[DataProvider('drivers')]
+    public function test_named_relations_load_for_every_row_with_one_query_each(string $driver): void
+    {
+        $db = $this->connect($driver, CountingConnection::class);
+        $this->tables($db, [
+            'rel_users' => 'id {id}, name varchar(50) not null',
+            'rel_notes' => 'id {id}, title varchar(50) not null, author_id bigint null',
+            'rel_comments' => 'id {id}, note_id bigint not null, user_id bigint not null, body varchar(50) not null',
+            'rel_tags' => 'id {id}, name varchar(50) not null',
+            'rel_note_tag' => 'note_id bigint not null, tag_id bigint not null',
+        ]);
+
+        foreach (['Ada', 'Grace', 'Linus'] as $name) {
+            $db->insert('rel_users', ['name' => $name]);
+        }
+        // Note 3 has no author; note 2 has no comments or tags.
+        foreach ([['One', 2], ['Two', 1], ['Three', null], ['Four', 2]] as [$title, $author]) {
+            $db->insert('rel_notes', ['title' => $title, 'author_id' => $author]);
+        }
+        foreach ([[4, 3, 'c1'], [1, 1, 'c2'], [1, 1, 'c3']] as [$note, $user, $body]) {
+            $db->insert('rel_comments', ['note_id' => $note, 'user_id' => $user, 'body' => $body]);
+        }
+        foreach (['php', 'api'] as $name) {
+            $db->insert('rel_tags', ['name' => $name]);
+        }
+        // Linked in the reverse of id order, which the default order undoes.
+        foreach ([[1, 2], [1, 1], [4, 1]] as [$note, $tag]) {
+            $db->insert('rel_note_tag', ['note_id' => $note, 'tag_id' => $tag]);
+        }
+        $db->selects = [];
+
+        $plain = $db->table('rel_notes')->orderBy('id')->fetch(Note::class);
+        $this->assertCount(1, $db->selects, 'Without with(), no relation is loaded.');
+        $this->assertSame(['id' => 1, 'title' => 'One'], get_object_vars($plain[0]), 'Unloaded relations stay unset.');
+        $db->selects = [];
+
+        $notes = $db->table('rel_notes')->with('author', 'comments.user', 'tags')->orderBy('id')->fetch(Note::class);
+
+        $ada = new Author(1, 'Ada');
+        $grace = new Author(2, 'Grace');
+        $this->assertEquals([
+            new Note(1, 'One', $grace, [new Comment(3, 'c3', $ada), new Comment(2, 'c2', $ada)], [new Tag(1, 'php'), new Tag(2, 'api')]),
+            new Note(2, 'Two', $ada, [], []),
+            new Note(3, 'Three', null, [], []),
+            new Note(4, 'Four', $grace, [new Comment(1, 'c1', new Author(3, 'Linus'))], [new Tag(1, 'php')]),
+        ], $notes);
+        $this->assertCount(5, $db->selects, 'Notes, authors, comments, comment users, and tags: one query each for all four notes.');
+
+        $one = $db->table('rel_notes')->where('id', 4)->with('tags')->fetchOne(Note::class);
+        $this->assertEquals(['id' => 4, 'title' => 'Four', 'tags' => [new Tag(1, 'php')]], get_object_vars($one));
+        $page = $db->table('rel_notes')->with('author')->orderBy('id', 'desc')->page(1, 2, Note::class);
+        $this->assertSame(['Four', 'Three'], array_map(fn (Note $n) => $n->title, $page->data));
+        $this->assertSame([2, null], array_map(fn (Note $n) => $n->author?->id, $page->data));
+        $cursor = $db->table('rel_notes')->with('comments')->orderBy('id')->cursorPage(null, 2, Note::class);
+        $this->assertSame([2, 0], array_map(fn (Note $n) => count($n->comments), $cursor->data));
+        $this->assertFalse(isset($cursor->data[0]->comments[0]->user), "A comment's user loads only when named as comments.user.");
     }
 
     #[DataProvider('drivers')]

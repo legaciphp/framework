@@ -38,6 +38,9 @@ final class Query
 
     private ?int $offset = null;
 
+    /** @var list<string> */
+    private array $with = [];
+
     public function __construct(private Connection $db, private string $table)
     {
     }
@@ -120,6 +123,18 @@ final class Query
         return $this;
     }
 
+    /**
+     * Relations for fetch(), fetchOne(), page(), and cursorPage() to load,
+     * such as with('author', 'comments.user'), each in one query for all
+     * the rows. Relations not named are left out of the objects' JSON.
+     */
+    public function with(string ...$relations): self
+    {
+        $this->with = [...$this->with, ...array_values($relations)];
+
+        return $this;
+    }
+
     public function limit(int $limit): self
     {
         $this->limit = max(0, $limit);
@@ -158,7 +173,7 @@ final class Query
      */
     public function fetch(string $class): array
     {
-        return $this->db->fetch($class, $this->selectSql(), $this->bindings);
+        return $this->db->fetch($class, $this->selectSql(), $this->bindings, $this->with);
     }
 
     /**
@@ -169,7 +184,7 @@ final class Query
      */
     public function fetchOne(string $class): ?object
     {
-        return $this->db->fetchOne($class, $this->selectSql(1), $this->bindings);
+        return $this->db->fetchOne($class, $this->selectSql(1), $this->bindings, $this->with);
     }
 
     /**
@@ -185,7 +200,7 @@ final class Query
 
         return $class === null
             ? $this->db->selectPage($sql, $this->bindings, $page, $perPage)
-            : $this->db->fetchPage($class, $sql, $this->bindings, $page, $perPage);
+            : $this->db->fetchPage($class, $sql, $this->bindings, $page, $perPage, $this->with);
     }
 
     /**
@@ -222,9 +237,7 @@ final class Query
             $next = $this->encodeCursor($rows[$limit - 1]);
         }
 
-        $page = CursorPage::of($rows, $next, $perPage);
-
-        return $class === null ? $page : $page->map(fn (array $row) => $this->db->mapRow($class, $row));
+        return CursorPage::of($class === null ? $rows : $this->db->mapRows($class, $rows, $this->with), $next, $perPage);
     }
 
     /**

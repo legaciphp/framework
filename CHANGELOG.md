@@ -2,6 +2,14 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Relations: `#[BelongsTo]`, `#[HasMany]`, and `#[BelongsToMany]` on an output class's constructor parameters fill them from related rows. A query loads the ones it names, `->with('author', 'comments.user')`, each with one query for all the rows at once, so a list never makes a query per row. Relations not named are left out of the response. The OpenAPI document and TypeScript client type them as optional objects and lists of objects.
+- `Connection::fetch()`, `fetchOne()`, and `fetchPage()` take the relations to load, and `Connection::mapRows()` builds objects, with relations, from rows already read.
+- Test factories: a `Legaci\Testing\Factory` subclass names a table and each new row's values, and `$this->factory(NoteFactory::class)->create()` inserts a row and returns it as stored. Values a test passes, and states, override the definition, and a closure value, such as one that creates the row's user, runs only when nothing overrides it. `php legaci make:factory Billing/Invoice` creates one in a module's tests.
+
 ## 0.10.0 - 2026-12-20
 
 ### Added

@@ -224,6 +224,27 @@ class ModulesTest extends TestCase
         $this->assertSame('<?php // edited', file_get_contents($file));
     }
 
+    public function test_a_new_factory_names_its_table_and_lands_in_the_tests(): void
+    {
+        $base = sys_get_temp_dir().'/legaci-make-'.bin2hex(random_bytes(4));
+        mkdir($base, 0777, true);
+        $console = Application::configure($base)->create()->make(\Legaci\Console\Kernel::class);
+
+        foreach (['Category' => 'categories', 'Box' => 'boxes', 'Key' => 'keys', 'LineItem' => 'line_items', 'Billing/Invoice' => 'invoices'] as $name => $table) {
+            $this->assertSame(0, $console->call('make:factory', ['name' => $name]), $console->output());
+            $file = "$base/tests/Factories/{$name}Factory.php";
+            $this->assertStringContainsString("protected string \$table = '$table';", file_get_contents($file), $name);
+        }
+
+        exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($file), $lint, $status);
+        $this->assertSame(0, $status, implode("\n", $lint));
+        $this->assertStringContainsString("namespace Tests\\Factories\\Billing;", file_get_contents($file));
+
+        $this->assertSame(0, $console->call('make:factory', ['name' => 'Person', '--table' => 'people']));
+        $this->assertStringContainsString("'people'", file_get_contents("$base/tests/Factories/PersonFactory.php"));
+        $this->assertSame(1, $console->call('make:factory', ['name' => 'PersonFactory']), 'An existing factory is left alone.');
+    }
+
     public function test_an_unloadable_module_says_whether_to_map_it_or_dump_the_autoloader(): void
     {
         $base = sys_get_temp_dir().'/legaci-ghost-'.bin2hex(random_bytes(4));

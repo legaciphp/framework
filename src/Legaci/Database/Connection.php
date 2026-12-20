@@ -82,14 +82,70 @@ class Connection implements Resettable
      * Rows as objects of $class, built through its constructor: column
      * "created_at" fills parameter $createdAt, converted to its type.
      *
+     * $with names the relations to load, such as ['author', 'comments.user']
+     * for each comment's user too: parameters with a relation attribute,
+     * such as #[BelongsTo], each loaded for every row in one query. A
+     * relation not named is left unset, so its field is left out of JSON.
+     *
      * @template T of object
      *
      * @param  class-string<T>  $class
+     * @param  list<string>  $with
      * @return list<T>
      */
-    public function fetch(string $class, string $sql, array $bindings = []): array
+    public function fetch(string $class, string $sql, array $bindings = [], array $with = []): array
     {
-        return array_map(fn (array $row) => $this->mapper->map($class, $row), $this->select($sql, $bindings));
+        return $this->mapRows($class, $this->select($sql, $bindings), $with);
+    }
+
+    /**
+     * Rows already read, as objects of $class, as fetch() builds them, with
+     * the relations $with names.
+     *
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<string>  $with
+     * @return list<T>
+     */
+    public function mapRows(string $class, array $rows, array $with = []): array
+    {
+        if ($with === [] || $rows === []) {
+            return array_map(fn (array $row) => $this->mapper->map($class, $row), $rows);
+        }
+
+        // "comments.user" loads comments, then each comment's user.
+        $nested = [];
+
+        foreach ($with as $path) {
+            [$name, $rest] = explode('.', $path, 2) + [1 => null];
+            $nested[$name] ??= [];
+
+            if ($rest !== null) {
+                $nested[$name][] = $rest;
+            }
+        }
+
+        $relations = $this->mapper->relations($class);
+        $loaded = [];
+
+        foreach ($nested as $name => $paths) {
+            if (! isset($relations[$name])) {
+                throw new InvalidArgumentException("[$class] has no relation [$name]".($relations === [] ? '.' : '; it has '.implode(', ', array_keys($relations)).'.'));
+            }
+
+            [$relation, $parameter, $related] = $relations[$name];
+            $loaded[$name] = $relation->load($this, $rows, $parameter, $related, $paths);
+        }
+
+        $objects = [];
+
+        foreach ($rows as $i => $row) {
+            $objects[] = $this->mapper->map($class, $row, array_map(fn (array $values) => $values[$i], $loaded));
+        }
+
+        return $objects;
     }
 
     /**
@@ -98,24 +154,26 @@ class Connection implements Resettable
      * @template T of object
      *
      * @param  class-string<T>  $class
+     * @param  list<string>  $with
      * @return T
      */
-    public function mapRow(string $class, array $row): object
+    public function mapRow(string $class, array $row, array $with = []): object
     {
-        return $this->mapper->map($class, $row);
+        return $this->mapRows($class, [$row], $with)[0];
     }
 
     /**
      * @template T of object
      *
      * @param  class-string<T>  $class
+     * @param  list<string>  $with
      * @return T|null
      */
-    public function fetchOne(string $class, string $sql, array $bindings = []): ?object
+    public function fetchOne(string $class, string $sql, array $bindings = [], array $with = []): ?object
     {
         $row = $this->selectOne($sql, $bindings);
 
-        return $row === null ? null : $this->mapper->map($class, $row);
+        return $row === null ? null : $this->mapRow($class, $row, $with);
     }
 
     /**
@@ -145,11 +203,14 @@ class Connection implements Resettable
      * @template T of object
      *
      * @param  class-string<T>  $class
+     * @param  list<string>  $with
      * @return Page<T>
      */
-    public function fetchPage(string $class, string $sql, array $bindings, int $page, int $perPage): Page
+    public function fetchPage(string $class, string $sql, array $bindings, int $page, int $perPage, array $with = []): Page
     {
-        return $this->selectPage($sql, $bindings, $page, $perPage)->map(fn (array $row) => $this->mapper->map($class, $row));
+        $page = $this->selectPage($sql, $bindings, $page, $perPage);
+
+        return new Page($this->mapRows($class, $page->data, $with), $page->meta);
     }
 
     /**

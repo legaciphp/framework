@@ -9,6 +9,7 @@ use JsonSerializable;
 use Legaci\Auth\Authenticate;
 use Legaci\Auth\Authorize;
 use Legaci\Config\Repository;
+use Legaci\Database\Attributes\Relation;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Idempotency;
 use Legaci\Http\Input;
@@ -505,8 +506,11 @@ final class Generator
             $name = $this->names->for($member);
             $properties[$name] = $this->memberSchema($member);
 
-            // Output always includes every public property, even when null.
-            if ($member instanceof ReflectionProperty || $this->isRequired($member)) {
+            // Output always includes every public property, even when null,
+            // except relations, which a query loads only when it names them.
+            if ($member instanceof ReflectionProperty
+                ? $member->getAttributes(Relation::class, ReflectionAttribute::IS_INSTANCEOF) === []
+                : $this->isRequired($member)) {
                 $required[] = $name;
             }
         }
@@ -573,18 +577,19 @@ final class Generator
     }
 
     /**
-     * An untyped array may be a JSON list or object; #[ListOf] makes it a
-     * list of one type.
+     * An untyped array may be a JSON list or object; #[ListOf] or a list
+     * relation, such as #[HasMany], makes it a list of one type.
      */
     private function arraySchema(ReflectionParameter|ReflectionProperty $member): array
     {
-        $list = ($member->getAttributes(ListOf::class)[0] ?? null)?->newInstance();
+        $items = ($member->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type
+            ?? ($member->getAttributes(Relation::class, ReflectionAttribute::IS_INSTANCEOF)[0] ?? null)?->newInstance()->listOf();
 
-        if ($list === null) {
+        if ($items === null) {
             return ['type' => ['array', 'object']];
         }
 
-        return ['type' => 'array', 'items' => $this->itemSchema($list->type)];
+        return ['type' => 'array', 'items' => $this->itemSchema($items)];
     }
 
     /**

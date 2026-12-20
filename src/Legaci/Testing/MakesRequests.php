@@ -102,6 +102,20 @@ trait MakesRequests
     }
 
     /**
+     * A factory for inserting rows into the app's database:
+     * $this->factory(NoteFactory::class)->create(['title' => 'Ship it']).
+     *
+     * @template F of Factory
+     *
+     * @param  class-string<F>  $class
+     * @return F
+     */
+    protected function factory(string $class): Factory
+    {
+        return $this->app()->make($class);
+    }
+
+    /**
      * Send these headers with every later request in this test.
      *
      * @param  array<string, string>  $headers

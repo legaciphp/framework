@@ -23,6 +23,7 @@ class OpenApiTest extends TestCase
         $router->get('/posts/{slug?}', fn (string $slug = 'latest'): string => $slug)->where('slug', '[a-z-]+');
         $router->delete('/orders/{id}', fn (int $id): null => null);
         $router->post('/reviews', fn (\Tests\Fixtures\Orders\ReviewInput $review): null => null);
+        $router->get('/notes/{id}', fn (int $id): \Tests\Fixtures\Relations\Note => throw new \LogicException('Not called.'));
 
         // Round-trip through JSON so empty schemas compare as arrays.
         return json_decode(json_encode($app->make(Generator::class)->generate()), true);
@@ -78,6 +79,17 @@ class OpenApiTest extends TestCase
         // Output: every public property is always sent; private ones never are.
         $this->assertSame(['id', 'plan', 'placedAt', 'address', 'tags', 'meta'], $schemas['OrderOutput']['required']);
         $this->assertSame(['type' => 'string', 'format' => 'date-time'], $schemas['OrderOutput']['properties']['placedAt']);
+    }
+
+    public function test_relations_are_optional_objects_and_lists_of_objects(): void
+    {
+        $note = $this->generate()['components']['schemas']['Note'];
+
+        // A relation is sent only when the query names it with with().
+        $this->assertSame(['id', 'title'], $note['required']);
+        $this->assertSame(['anyOf' => [['$ref' => '#/components/schemas/Author'], ['type' => 'null']]], $note['properties']['author']);
+        $this->assertSame(['type' => 'array', 'items' => ['$ref' => '#/components/schemas/Comment']], $note['properties']['comments']);
+        $this->assertSame(['type' => 'array', 'items' => ['$ref' => '#/components/schemas/Tag']], $note['properties']['tags']);
     }
 
     public function test_field_names_follow_the_field_case_setting(): void
