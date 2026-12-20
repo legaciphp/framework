@@ -27,6 +27,7 @@ final class Disk
      */
     public function put(string $path, mixed $contents): void
     {
+        // @phpstan-ignore argument.type (only a closed resource gets past is_resource(), and writing one fails either way)
         is_resource($contents) ? $this->filesystem->writeStream($path, $contents) : $this->filesystem->write($path, $contents);
     }
 

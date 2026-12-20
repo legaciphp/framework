@@ -37,7 +37,7 @@ class Throttle
 
         $uri = $version === null ? (string) $route?->uri : preg_replace('#/'.preg_quote($version, '#').'(?=/|$)#', '', $route->uri, 1);
 
-        return implode('|', $route?->methods ?? []).' '.$uri;
+        return implode('|', $route->methods ?? []).' '.$uri;
     }
 
     public function handle(Request $request, Closure $next, string $max, string $seconds, ?string $bucket = null): Response

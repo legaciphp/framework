@@ -7,6 +7,8 @@ use ArrayAccess;
 /**
  * Configuration values loaded from config/*.php, read with dot notation:
  * config('app.name') reads the "name" key of config/app.php.
+ *
+ * @implements ArrayAccess<string, mixed>
  */
 class Repository implements ArrayAccess
 {
@@ -77,6 +79,9 @@ class Repository implements ArrayAccess
         return $this->get($offset);
     }
 
+    /**
+     * @param  string  $offset
+     */
     public function offsetSet(mixed $offset, mixed $value): void
     {
         $this->set($offset, $value);

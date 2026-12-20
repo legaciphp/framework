@@ -46,6 +46,7 @@ class Container implements ContainerInterface
 
     public static function getInstance(): static
     {
+        // @phpstan-ignore new.static, return.type (only called as Container::getInstance(); Application registers itself through setInstance())
         return static::$instance ??= new static();
     }
 
@@ -219,6 +220,7 @@ class Container implements ContainerInterface
             $callback = [$callback, '__invoke'];
         }
 
+        /** @var callable $callback A string left here is a function name: reflectCallable() rejects any other */
         [$reflector, $list] = $this->reflectCallable($callback);
 
         return $callback(...$this->resolveParameters($reflector, $parameters, $list));

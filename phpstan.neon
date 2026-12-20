@@ -1,0 +1,10 @@
+parameters:
+    level: 8
+    paths:
+        - src
+    ignoreErrors:
+        # Arrays carry shapes in docblocks where they help callers; requiring
+        # one on every array parameter would add noise, not safety.
+        - identifier: missingType.iterableValue
+        # The testing traits are analysed through the classes in tests/ that use them.
+        - identifier: trait.unused

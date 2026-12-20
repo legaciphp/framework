@@ -2,6 +2,17 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- CI runs the tests on PHP 8.2 and 8.4 against SQLite, MariaDB, and Postgres, and PHPStan at level 8, on every push and pull request. `composer analyse` runs PHPStan locally.
+
+### Fixed
+
+- `cursorPage()` with fewer than 1 per page no longer throws a TypeError; it returns one row per page, as it already queried.
+- A database config without a `database` key no longer triggers an undefined key warning.
+
 ## 0.5.0 - 2026-12-20
 
 ### Added

@@ -30,7 +30,7 @@ final class TypeScriptGenerator
     public function generate(?string $version = null): string
     {
         // Decode as arrays: an empty schema {} becomes [], which reads as unknown.
-        $document = json_decode(json_encode($this->openapi->generate($version)), true);
+        $document = json_decode((string) json_encode($this->openapi->generate($version)), true);
 
         $shapes = $this->dateShapes($document['components']['schemas'] ?? []);
         $types = [];
@@ -132,7 +132,7 @@ final class TypeScriptGenerator
         );
 
         $doc = array_filter([
-            isset($operation['summary']) ? str_replace('*/', '*\/', $operation['summary']) : null,
+            isset($operation['summary']) ? str_replace('*/', '*\/', (string) $operation['summary']) : null,
             "$httpMethod $path",
             isset($operation['responses']['422']) ? '@throws {ValidationError} When the input is invalid.' : null,
             ! empty($operation['deprecated']) ? '@deprecated This API version is deprecated; move to a newer one.' : null,
@@ -328,7 +328,7 @@ final class TypeScriptGenerator
 
     private function typeName(string $name): string
     {
-        return preg_replace('/[^A-Za-z0-9_$]/', '_', $name);
+        return (string) preg_replace('/[^A-Za-z0-9_$]/', '_', $name);
     }
 
     /**
@@ -336,7 +336,7 @@ final class TypeScriptGenerator
      */
     private function camel(string $value): string
     {
-        $words = preg_split('/[^A-Za-z0-9]+/', $value, -1, PREG_SPLIT_NO_EMPTY);
+        $words = preg_split('/[^A-Za-z0-9]+/', $value, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $name = lcfirst(implode('', array_map('ucfirst', $words)));
 
         return $this->identifier($name === '' ? 'request' : $name);
@@ -344,7 +344,7 @@ final class TypeScriptGenerator
 
     private function identifier(string $name): string
     {
-        $name = preg_replace('/[^A-Za-z0-9_$]/', '_', $name);
+        $name = (string) preg_replace('/[^A-Za-z0-9_$]/', '_', $name);
 
         return in_array($name, self::RESERVED, true) || ctype_digit($name[0]) ? "_$name" : $name;
     }

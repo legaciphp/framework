@@ -15,6 +15,9 @@ use Attribute;
 #[Attribute(Attribute::TARGET_PARAMETER | Attribute::TARGET_PROPERTY | Attribute::TARGET_METHOD | Attribute::TARGET_FUNCTION)]
 final class ListOf
 {
+    /**
+     * @param  class-string|"int"|"float"|"string"|"bool"  $type
+     */
     public function __construct(public string $type)
     {
     }

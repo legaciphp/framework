@@ -131,21 +131,21 @@ class Kernel
             return $this->console;
         }
 
-        $this->console = new ConsoleApplication('Legaci', Application::VERSION);
-        $this->console->setAutoExit(false);
-        $this->console->setCatchExceptions(! $this->app->runningUnitTests());
+        $console = $this->console = new ConsoleApplication('Legaci', Application::VERSION);
+        $console->setAutoExit(false);
+        $console->setCatchExceptions(! $this->app->runningUnitTests());
 
         foreach ([...$this->builtIn, ...$this->discoverCommands()] as $class) {
             $this->add($this->app->make($class));
         }
 
         foreach ($this->pending as $command) {
-            $this->console->addCommand($command);
+            $console->addCommand($command);
         }
 
         $this->pending = [];
 
-        return $this->console;
+        return $console;
     }
 
     /**

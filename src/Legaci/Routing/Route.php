@@ -92,6 +92,7 @@ class Route
     public function errors(array $statuses): static
     {
         foreach ($statuses as $status) {
+            // @phpstan-ignore function.alreadyNarrowedType (checks callers that pass non-integers despite the PHPDoc)
             if (! is_int($status) || $status < 400 || $status > 599) {
                 throw new InvalidArgumentException('Route errors must be HTTP error statuses from 400 to 599, got '.json_encode($status).'.');
             }
@@ -199,7 +200,7 @@ class Route
     {
         $defaults = ['_index' => $index];
 
-        $path = preg_replace_callback('/\{(\w+)\?\}/', function (array $match) use (&$defaults) {
+        $path = (string) preg_replace_callback('/\{(\w+)\?\}/', function (array $match) use (&$defaults) {
             $defaults[$match[1]] = null;
 
             return '{'.$match[1].'}';

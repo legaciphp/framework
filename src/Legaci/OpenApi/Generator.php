@@ -184,6 +184,8 @@ final class Generator
     /**
      * The events the app sends with Webhooks::send(), as OpenAPI 3.1 webhooks:
      * a signed POST of the Standard Webhooks envelope around each payload.
+     *
+     * @phpstan-impure
      */
     private function webhooks(): array
     {
@@ -218,6 +220,9 @@ final class Generator
         return $webhooks;
     }
 
+    /**
+     * @phpstan-impure
+     */
     private function operation(Route $route, string $method): array
     {
         $function = $route->reflectAction();
@@ -244,10 +249,10 @@ final class Generator
                 }
             } else {
                 $refs = array_map($this->ref(...), $inputs);
-                $required = array_filter($inputs, fn (string $class) => ($this->schemas[$this->schemaName($class)]['required'] ?? []) !== []);
+                $required = array_filter($inputs, fn (string $class) => (((array) $this->schemas[$this->schemaName($class)])['required'] ?? []) !== []);
 
                 // Files travel in a multipart form; everything else as JSON.
-                $files = array_filter($inputs, fn (string $class) => $this->hasFiles($this->schemas[$this->schemaName($class)]));
+                $files = array_filter($inputs, fn (string $class) => $this->hasFiles((array) $this->schemas[$this->schemaName($class)]));
 
                 $operation['requestBody'] = [
                     'required' => $required !== [],
@@ -360,9 +365,12 @@ final class Generator
         return $classes;
     }
 
+    /**
+     * @param  class-string<Input>  $class
+     */
     private function queryParameters(string $class): array
     {
-        $schema = $this->schemas[$this->schemaName($class)];
+        $schema = (array) $this->schemas[$this->schemaName($class)];
         $required = $schema['required'] ?? [];
         $parameters = [];
 
@@ -421,6 +429,9 @@ final class Generator
         ];
     }
 
+    /**
+     * @param  class-string  $class
+     */
     private function ref(string $class): array
     {
         return ['$ref' => '#/components/schemas/'.$this->schemaName($class)];
@@ -429,6 +440,8 @@ final class Generator
     /**
      * Name a class's component after its short name, or its full name when
      * another class already has that short name, and build its schema once.
+     *
+     * @param  class-string  $class
      */
     private function schemaName(string $class): string
     {
@@ -437,7 +450,7 @@ final class Generator
             $name = in_array($short, $this->schemaNames, true) ? str_replace('\\', '.', $class) : $short;
 
             // Set the name before building, so self-referencing classes terminate.
-            $this->schemaNames[$class] = preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
+            $this->schemaNames[$class] = (string) preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
             $this->schemas[$this->schemaNames[$class]] = $this->classSchema($class);
         }
 
@@ -448,6 +461,8 @@ final class Generator
      * Input classes are described by their constructor, which is what the
      * validator reads. Other classes are described by their public
      * properties, which is what Json writes.
+     *
+     * @param  class-string  $class
      */
     private function classSchema(string $class): array|stdClass
     {
@@ -526,7 +541,7 @@ final class Generator
 
         $schema = $this->applyRules($schema, $member, $name === 'array');
 
-        if ($type->allowsNull() && $name !== 'null') {
+        if ($type->allowsNull()) {
             $schema = isset($schema['$ref'])
                 ? ['anyOf' => [$schema, ['type' => 'null']]]
                 : ['type' => [...(array) $schema['type'], 'null']] + $schema;
@@ -563,7 +578,7 @@ final class Generator
     /**
      * Whether an input schema has a file field, or a list of files.
      */
-    private function hasFiles(array|stdClass $schema): bool
+    private function hasFiles(array $schema): bool
     {
         foreach ((array) ($schema['properties'] ?? []) as $property) {
             $property = (array) $property;
@@ -580,12 +595,15 @@ final class Generator
 
     /**
      * The schema of one #[ListOf] item: a scalar type name or a class.
+     *
+     * @param  class-string|"int"|"float"|"string"|"bool"  $type
      */
     private function itemSchema(string $type): array
     {
         return match (true) {
             isset(self::SCALARS[$type]) => ['type' => self::SCALARS[$type]],
             $type === UploadedFile::class => ['type' => 'string', 'format' => 'binary'],
+            // @phpstan-ignore argument.type (isset(self::SCALARS[...]) above leaves only class names; PHPStan can't narrow by it)
             default => $this->ref($type),
         };
     }
@@ -594,6 +612,10 @@ final class Generator
      * A Page or CursorPage of $items, as its own component named after
      * them, such as "ContactRowPage" or "ContactRowCursorPage", so each
      * kind of page gets a precise type.
+     *
+     * @param  class-string|"int"|"float"|"string"|"bool"|null  $items
+     * @param  class-string  $page
+     * @param  class-string  $metaClass
      */
     private function pageRef(?string $items, string $page = Page::class, string $metaClass = PageMeta::class): array
     {
@@ -604,10 +626,11 @@ final class Generator
             $short = match (true) {
                 $items === null => '',
                 isset(self::SCALARS[$items]) => ucfirst($items),
+                // @phpstan-ignore argument.type (isset(self::SCALARS[...]) above leaves only class names; PHPStan can't narrow by it)
                 default => (new ReflectionClass($items))->getShortName(),
             };
             $name = in_array($short.$suffix, $this->schemaNames, true) ? str_replace('\\', '.', (string) $items).$suffix : $short.$suffix;
-            $this->schemaNames[$key] = $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
+            $this->schemaNames[$key] = $name = (string) preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
 
             $data = $this->names->for(new ReflectionProperty($page, 'data'));
             $meta = $this->names->for(new ReflectionProperty($page, 'meta'));
@@ -682,24 +705,26 @@ final class Generator
     private function operationId(Route $route, string $method, ReflectionFunctionAbstract $function): string
     {
         if ($function instanceof ReflectionMethod) {
-            $controller = lcfirst(preg_replace('/Controller$/', '', (new ReflectionClass($function->class))->getShortName()));
+            $controller = lcfirst((string) preg_replace('/Controller$/', '', (new ReflectionClass($function->class))->getShortName()));
 
             return $function->getName() === '__invoke' ? $controller : $controller.ucfirst($function->getName());
         }
 
-        $words = preg_split('/[^A-Za-z0-9]+/', $route->uri, -1, PREG_SPLIT_NO_EMPTY);
+        $words = preg_split('/[^A-Za-z0-9]+/', $route->uri, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         return strtolower($method).implode('', array_map('ucfirst', $words));
     }
 
     /**
      * The first paragraph of the action's doc comment, joined into one line.
+     *
+     * @param  ReflectionFunctionAbstract|ReflectionClass<object>  $function
      */
     private function summary(ReflectionFunctionAbstract|ReflectionClass $function): ?string
     {
         $words = [];
 
-        foreach (preg_split('/\R/', (string) $function->getDocComment()) as $line) {
+        foreach (preg_split('/\R/', (string) $function->getDocComment()) ?: [] as $line) {
             $line = trim($line, "/* \t");
 
             if ($line === '' && $words !== [] || str_starts_with($line, '@')) {

@@ -65,6 +65,6 @@ class Domain
      */
     public function dependsOn(): array
     {
-        return array_map(fn (string $class) => substr(strrchr('\\'.$class, '\\'), 1, -strlen('Domain')), $this->dependsOn);
+        return array_map(fn (string $class) => substr((string) strrchr('\\'.$class, '\\'), 1, -strlen('Domain')), $this->dependsOn);
     }
 }

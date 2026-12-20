@@ -140,7 +140,7 @@ class Migrator
      */
     protected function sections(string $file): array
     {
-        $parts = preg_split('/^--\s*down\s*$/mi', (string) file_get_contents($file), 2);
+        $parts = preg_split('/^--\s*down\s*$/mi', (string) file_get_contents($file), 2) ?: [''];
 
         return [$parts[0], isset($parts[1]) ? trim($parts[1]) : null];
     }

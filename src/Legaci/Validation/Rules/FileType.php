@@ -23,7 +23,7 @@ final class FileType implements Rule
      */
     public function __construct(string|array $types, public ?string $message = null)
     {
-        $this->types = array_values((array) $types);
+        $this->types = (array) $types;
     }
 
     public function validate(mixed $value): ?string

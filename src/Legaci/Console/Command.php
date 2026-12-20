@@ -57,7 +57,8 @@ abstract class Command extends SymfonyCommand
 
     protected function addArgumentFromToken(string $token, string $description): void
     {
-        [$token, $default] = array_pad(explode('=', $token, 2), 2, null);
+        $parts = explode('=', $token, 2);
+        [$token, $default] = [$parts[0], $parts[1] ?? null];
         $mode = $default !== null || str_contains($token, '?') ? InputArgument::OPTIONAL : InputArgument::REQUIRED;
 
         if (str_contains($token, '*')) {
@@ -70,8 +71,14 @@ abstract class Command extends SymfonyCommand
 
     protected function addOptionFromToken(string $token, string $description): void
     {
-        [$token, $default] = array_pad(explode('=', $token, 2), 2, null);
-        [$shortcut, $name] = str_contains($token, '|') ? explode('|', $token, 2) : [null, $token];
+        $parts = explode('=', $token, 2);
+        [$token, $default] = [$parts[0], $parts[1] ?? null];
+        $shortcut = null;
+        $name = $token;
+
+        if (str_contains($token, '|')) {
+            [$shortcut, $name] = explode('|', $token, 2);
+        }
 
         $mode = $default === null ? InputOption::VALUE_NONE : InputOption::VALUE_OPTIONAL;
 

@@ -15,7 +15,7 @@ class MakeModuleCommand extends Command
 
     public function handle(): int
     {
-        $parts = array_map(fn (string $part) => ucfirst(preg_replace('/[^A-Za-z0-9]/', '', $part)), explode('/', str_replace('\\', '/', $this->argument('name'))));
+        $parts = array_map(fn (string $part) => ucfirst((string) preg_replace('/[^A-Za-z0-9]/', '', $part)), explode('/', str_replace('\\', '/', $this->argument('name'))));
 
         if (count($parts) !== 2 || in_array('', $parts, true)) {
             $this->error('Name the domain and the module, such as Commerce/Billing.');
@@ -40,7 +40,7 @@ class MakeModuleCommand extends Command
 
         mkdir("$root/tests", 0755, true);
 
-        $prefix = '/'.strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', $name));
+        $prefix = '/'.strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $name));
 
         file_put_contents("$root/src/{$name}Module.php", <<<PHP
             <?php
@@ -133,7 +133,7 @@ class MakeModuleCommand extends Command
             return;
         }
 
-        $composer = json_decode(file_get_contents($path), true);
+        $composer = json_decode((string) file_get_contents($path), true);
         $composer['autoload']['psr-4']["$name\\"] = "domains/$domain/$name/src/";
         $composer['autoload-dev']['psr-4']["$name\\Tests\\"] = "domains/$domain/$name/tests/";
 

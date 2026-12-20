@@ -51,6 +51,7 @@ class Connection implements Resettable
      */
     public function select(string $sql, array $bindings = []): array
     {
+        /** @var list<array<string, mixed>> */
         return $this->run($sql, $bindings)->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -175,7 +176,7 @@ class Connection implements Resettable
 
         $this->run($sql, array_values($values));
 
-        return $this->pdo()->lastInsertId();
+        return (string) $this->pdo()->lastInsertId();
     }
 
     /**
@@ -270,6 +271,7 @@ class Connection implements Resettable
     protected function connect(): PDO
     {
         $config = $this->config;
+        $database = $config['database'] ?? '';
         $options = ($config['options'] ?? []) + [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -277,14 +279,14 @@ class Connection implements Resettable
         ];
 
         $dsn = match ($config['driver']) {
-            'sqlite' => 'sqlite:'.$config['database'],
-            'mysql' => sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 3306, $config['database'], $config['charset'] ?? 'utf8mb4'),
-            'pgsql' => sprintf('pgsql:host=%s;port=%s;dbname=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 5432, $config['database']),
+            'sqlite' => 'sqlite:'.$database,
+            'mysql' => sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 3306, $database, $config['charset'] ?? 'utf8mb4'),
+            'pgsql' => sprintf('pgsql:host=%s;port=%s;dbname=%s', $config['host'] ?? '127.0.0.1', $config['port'] ?? 5432, $database),
             default => throw new InvalidArgumentException("Unsupported database driver [{$config['driver']}]; use sqlite, mysql, or pgsql."),
         };
 
-        if ($config['driver'] === 'sqlite' && $config['database'] !== ':memory:' && ! is_file($config['database'])) {
-            throw new InvalidArgumentException("SQLite database [{$config['database']}] does not exist; create it with `touch` or run `php legaci migrate`.");
+        if ($config['driver'] === 'sqlite' && $database !== ':memory:' && ! is_file($database)) {
+            throw new InvalidArgumentException("SQLite database [$database] does not exist; create it with `touch` or run `php legaci migrate`.");
         }
 
         $pdo = new PDO($dsn, $config['username'] ?? null, $config['password'] ?? null, $options);

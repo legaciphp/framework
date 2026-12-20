@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The lowest PHP composer.json allows, and the newest.
+        php: ['8.2', '8.4']
+
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_DATABASE: legaci_test
+          MARIADB_USER: legaci
+          MARIADB_PASSWORD: legaci
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: legaci_test
+          POSTGRES_USER: legaci
+          POSTGRES_PASSWORD: legaci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U legaci"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      LEGACI_TEST_MYSQL: mysql://legaci:legaci@127.0.0.1:3306/legaci_test
+      LEGACI_TEST_PGSQL: pgsql://legaci:legaci@127.0.0.1:5432/legaci_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, fileinfo
+          coverage: none
+
+      - uses: ramsey/composer-install@v3
+
+      - name: Tests
+        run: vendor/bin/phpunit
+
+      - name: Static analysis
+        if: matrix.php == '8.4'
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G

@@ -145,6 +145,7 @@ final class Queue
      */
     public function failed(): array
     {
+        /** @var list<array{id: int, queue: string, payload: string, exception: string, failed_at: string}> */
         return $this->db->table($this->failedTable())->orderBy('id')->get();
     }
 

@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class TestResponse
 {
     /**
-     * @param  (Closure(): array)|null  $openApi  Builds the app's OpenAPI document, for assertMatchesOpenApi()
+     * @param  (Closure(?string): array)|null  $openApi  Builds the app's OpenAPI document, for assertMatchesOpenApi()
      */
     public function __construct(public readonly Response $response, public readonly Request $request, private ?Closure $openApi = null)
     {
@@ -37,7 +37,7 @@ final class TestResponse
         // Round-trip through JSON, as a client reads the document.
         // A versioned route is checked against its own version's document.
         $version = $this->request->attributes->get('_legaci_route')?->getVersion();
-        $document = json_decode(json_encode(($this->openApi)($version)), true);
+        $document = json_decode((string) json_encode(($this->openApi)($version)), true);
         $errors = (new Contract($document))->check($this->request, $this->response);
 
         Assert::assertSame(0, count($errors), "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
@@ -195,7 +195,7 @@ final class TestResponse
      */
     private function find(?string $path): array
     {
-        $value = json_decode($this->response->getContent(), true);
+        $value = json_decode((string) $this->response->getContent(), true);
 
         foreach ($path === null ? [] : explode('.', $path) as $segment) {
             if (! is_array($value) || ! array_key_exists($segment, $value)) {

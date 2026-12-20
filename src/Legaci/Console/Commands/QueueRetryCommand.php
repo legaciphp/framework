@@ -14,7 +14,7 @@ class QueueRetryCommand extends Command
     public function handle(Queue $queue): int
     {
         $ids = (array) $this->argument('ids');
-        $count = $queue->retry($ids === ['all'] ? [] : array_map('intval', $ids));
+        $count = $queue->retry($ids === ['all'] ? [] : array_values(array_map('intval', $ids)));
 
         $this->info(sprintf('Queued %d failed job%s again.', $count, $count === 1 ? '' : 's'));
 

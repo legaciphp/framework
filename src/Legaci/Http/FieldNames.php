@@ -37,6 +37,6 @@ final class FieldNames
      */
     public static function snake(string $name): string
     {
-        return strtolower(preg_replace(['/([a-z\d])([A-Z])/', '/([A-Z]+)([A-Z][a-z])/'], '$1_$2', $name));
+        return strtolower((string) preg_replace(['/([a-z\d])([A-Z])/', '/([A-Z]+)([A-Z][a-z])/'], '$1_$2', $name));
     }
 }

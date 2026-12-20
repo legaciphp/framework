@@ -13,7 +13,7 @@ class MakeMigrationCommand extends Command
 
     public function handle(): int
     {
-        $name = trim(preg_replace('/[^a-z0-9]+/', '_', strtolower($this->argument('name'))), '_');
+        $name = trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($this->argument('name'))), '_');
         $module = $this->option('module');
         $found = $module === null || ! $this->app->bound(Modules::class) ? null : $this->app->make(Modules::class)->get($module);
 

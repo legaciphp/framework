@@ -65,6 +65,10 @@ class RowMapper
         return new $class(...$arguments);
     }
 
+    /**
+     * @param  class-string  $class
+     * @return list<array{parameter: ReflectionParameter, columns: list<string>, type: ?string, nullable: bool}>
+     */
     protected function describe(string $class): array
     {
         $fields = [];

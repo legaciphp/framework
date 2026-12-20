@@ -31,7 +31,7 @@ final class Logger extends AbstractLogger
 
     /**
      * @param  string  $path  A file, or a stream such as "php://stderr"
-     * @param  "line"|"json"  $format
+     * @param  string  $format  "line" or "json"
      */
     public function __construct(
         private string $path,

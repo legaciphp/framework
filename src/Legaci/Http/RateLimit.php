@@ -29,6 +29,7 @@ final class RateLimit
      */
     public function __construct(public int $max, int|string $per = 'minute', public ?string $bucket = null)
     {
+        // @phpstan-ignore nullCoalesce.offset (checks callers that pass another unit despite the PHPDoc)
         $this->seconds = is_int($per) ? $per : (self::UNITS[$per] ?? throw new InvalidArgumentException("Rate limit per [$per] must be seconds or one of: ".implode(', ', array_keys(self::UNITS)).'.'));
 
         if ($max < 1 || $this->seconds < 1) {

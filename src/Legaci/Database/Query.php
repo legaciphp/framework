@@ -47,7 +47,7 @@ final class Query
      */
     public function select(string ...$columns): self
     {
-        $this->columns = $columns;
+        $this->columns = array_values($columns);
 
         return $this;
     }
@@ -176,6 +176,7 @@ final class Query
      * One page of rows, as arrays or as objects of $class, with the total
      * the query matches. Order the query so pages don't overlap.
      *
+     * @param  class-string|null  $class
      * @return Page<mixed>
      */
     public function page(int $page, int $perPage, ?string $class = null): Page
@@ -197,6 +198,7 @@ final class Query
      * Unlike page(), it counts nothing and skips nothing: it reads only the
      * rows it returns, plus one to learn whether more follow.
      *
+     * @param  class-string|null  $class
      * @return CursorPage<mixed>
      */
     public function cursorPage(?string $cursor, int $perPage, ?string $class = null): CursorPage
@@ -211,12 +213,13 @@ final class Query
             $query->after($this->decodeCursor($cursor));
         }
 
-        $rows = $this->db->select($query->selectSql(max(1, $perPage) + 1), $query->bindings);
+        $limit = max(1, $perPage);
+        $rows = $this->db->select($query->selectSql($limit + 1), $query->bindings);
         $next = null;
 
-        if (count($rows) > $perPage) {
-            $rows = array_slice($rows, 0, $perPage);
-            $next = $this->encodeCursor(end($rows));
+        if (count($rows) > $limit) {
+            $rows = array_slice($rows, 0, $limit);
+            $next = $this->encodeCursor($rows[$limit - 1]);
         }
 
         $page = CursorPage::of($rows, $next, $perPage);

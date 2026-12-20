@@ -19,6 +19,9 @@ final class Cache
     {
     }
 
+    /**
+     * @phpstan-impure
+     */
     public function get(string $key, mixed $default = null): mixed
     {
         return $this->store->get($key) ?? $default;

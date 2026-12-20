@@ -82,6 +82,7 @@ class Validator
     }
 
     /**
+     * @param  class-string  $class
      * @return list<array{parameter: ReflectionParameter, key: string, type: ?\ReflectionType, itemType: ?string, rules: list<Rule>, trim: bool, required: ?Required, wrongType: ?WrongType}>
      */
     protected function describe(string $class): array

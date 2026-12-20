@@ -30,7 +30,7 @@ final class CursorPage
     /**
      * @template I
      *
-     * @param  list<I>  $items  The slice's items
+     * @param  array<I>  $items  The slice's items
      * @param  string|null  $nextCursor  The cursor for the next slice, or null at the end
      * @return self<I>
      */

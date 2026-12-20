@@ -38,6 +38,7 @@ final class Events implements EventDispatcherInterface
     {
         $this->dispatcher->addListener($event, is_string($listener) && class_exists($listener)
             ? fn (object $event) => $this->container->make($listener)($event)
+            // @phpstan-ignore callable.nonCallable (a string that isn't a class is a function name)
             : fn (object $event) => $listener($event), $priority);
     }
 

@@ -55,7 +55,8 @@ class Pipeline
         $parameters = [];
 
         if (is_string($pipe)) {
-            [$class, $arguments] = array_pad(explode(':', $pipe, 2), 2, null);
+            $parts = explode(':', $pipe, 2);
+            [$class, $arguments] = [$parts[0], $parts[1] ?? null];
             $parameters = $arguments === null ? [] : explode(',', $arguments);
             $pipe = $this->container->make($class);
         }

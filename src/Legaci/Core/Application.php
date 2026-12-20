@@ -25,6 +25,9 @@ use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Dotenv\Dotenv;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class Application extends Container
 {
     public const VERSION = '0.5.0';
@@ -125,7 +128,7 @@ class Application extends Container
 
         $this->bootedConfig = $config->all();
         $this->bootedTimezone = date_default_timezone_get();
-        $this->bootedLocale = setlocale(LC_ALL, 0);
+        $this->bootedLocale = setlocale(LC_ALL, '0');
     }
 
     /**
@@ -156,11 +159,14 @@ class Application extends Container
 
         // The locale is per process, not per thread, so under FrankenPHP's
         // threads this only limits how long a change lasts; see the README.
-        if ($this->bootedLocale !== false && setlocale(LC_ALL, 0) !== $this->bootedLocale) {
+        if ($this->bootedLocale !== false && setlocale(LC_ALL, '0') !== $this->bootedLocale) {
             setlocale(LC_ALL, $this->bootedLocale);
         }
     }
 
+    /**
+     * @param  ServiceProvider|class-string  $provider
+     */
     public function register(ServiceProvider|string $provider): ServiceProvider
     {
         $class = is_string($provider) ? $provider : $provider::class;
@@ -169,6 +175,7 @@ class Application extends Container
             return $this->providers[$class];
         }
 
+        /** @var ServiceProvider $provider A class name passed here names a provider */
         $provider = is_string($provider) ? new $provider($this) : $provider;
         $provider->register();
         $this->providers[$class] = $provider;
@@ -241,7 +248,7 @@ class Application extends Container
 
     public function runningUnitTests(): bool
     {
-        return $this->environment('testing');
+        return (bool) $this->environment('testing');
     }
 
     public function basePath(string $path = ''): string

@@ -67,7 +67,7 @@ class Router
     /** @var array<string, list<array>> Controller route definitions by namespace, scanned or cached. */
     protected array $discovered = [];
 
-    /** @var list<array{prefix: string, middleware: list<string>, as: string, host: ?string, base?: string}> */
+    /** @var list<array{prefix: string, middleware: list<string>, as: string, host: ?string, base?: ?string}> */
     protected array $groupStack = [];
 
     public function __construct(protected Container $container, protected Middleware $middleware)
@@ -109,6 +109,9 @@ class Router
         return $this->addRoute(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], $uri, $action);
     }
 
+    /**
+     * @param  list<string>  $methods
+     */
     public function match(array $methods, string $uri, mixed $action): Route
     {
         return $this->addRoute(array_map('strtoupper', $methods), $uri, $action);
@@ -118,6 +121,8 @@ class Router
      * Add a route. With a $version, its URI gets the version after the
      * prefix of the group marked "versioned", or first without one, as in
      * /api/v2/billing/invoices, and its name gets "v2." first.
+     *
+     * @param  list<string>  $methods
      */
     public function addRoute(array $methods, string $uri, mixed $action, ?string $version = null): Route
     {
@@ -144,6 +149,8 @@ class Router
      * Share a prefix, middleware, name prefix ("as"), and host across routes
      * defined in a closure or a route file. "versioned" => true puts the
      * API version of versioned routes inside right after this prefix.
+     *
+     * @param  array{prefix?: string, middleware?: string|list<string>, as?: string, host?: string|null, versioned?: bool}  $attributes
      */
     public function group(array $attributes, Closure|string $routes): void
     {
@@ -184,6 +191,8 @@ class Router
     /**
      * Register the routes declared with attributes on a controller's public
      * methods. A route on __invoke points at the class itself.
+     *
+     * @param  class-string  $class
      */
     public function registerController(string $class): void
     {
@@ -197,7 +206,7 @@ class Router
      * namespace, and the compiled routes with a fingerprint of the route list
      * they were compiled from.
      *
-     * @param  array{controllers: array<string, list<array>>, compiled: array}  $cache
+     * @param  array{controllers: array<string, list<array>>, compiled: array{fingerprint: string, matcher: array, generator: array}}  $cache
      */
     public function loadCache(array $cache): void
     {
@@ -245,6 +254,7 @@ class Router
     /**
      * Read a controller's route attributes into plain arrays that can be cached.
      *
+     * @param  class-string  $class
      * @return list<array>
      */
     protected function controllerDefinitions(string $class): array
@@ -252,6 +262,7 @@ class Router
         $definitions = [];
 
         $reflection = new ReflectionClass($class);
+        // @phpstan-ignore property.notFound ($attribute is Since::class or Until::class, which both have $version)
         $version = fn (ReflectionMethod $method, string $attribute) => ($method->getAttributes($attribute)[0] ?? $reflection->getAttributes($attribute)[0] ?? null)?->newInstance()->version;
 
         foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {

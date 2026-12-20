@@ -32,7 +32,7 @@ final class Page
      *
      * @template I
      *
-     * @param  list<I>  $items  The page's items
+     * @param  array<I>  $items  The page's items
      * @return self<I>
      */
     public static function of(array $items, int $total, int $page, int $perPage): self

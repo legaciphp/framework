@@ -146,7 +146,7 @@ final class Worker
 
             $this->queue->fail($job, $e);
 
-            if ($object !== null && method_exists($object, 'failed')) {
+            if (is_object($object) && method_exists($object, 'failed')) {
                 try {
                     $object->failed($e);
                 } catch (Throwable $inner) {

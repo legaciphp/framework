@@ -69,7 +69,9 @@ final class Modules
                 throw new LogicException($this->unloadable($app, "Module class [$class]", "$name\\", $src));
             }
 
-            $this->modules[$name] = $app->register($class);
+            /** @var Module $module */
+            $module = $app->register($class);
+            $this->modules[$name] = $module;
         }
 
         ksort($this->domains);
@@ -104,6 +106,7 @@ final class Modules
             return new Domain($name);
         }
 
+        /** @var class-string<Domain> $class */
         $class = "Domains\\$name\\{$name}Domain";
 
         if (! class_exists($class)) {

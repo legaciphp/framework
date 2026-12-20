@@ -79,6 +79,7 @@ class Auth
             return null;
         }
 
+        /** @var class-string $class */
         $class = $this->config->get('auth.user') ?? throw new LogicException('Set the user class in config/auth.php under [user] to load users.');
         $table = $this->db->quote((string) $this->config->get('auth.table', 'users'));
 

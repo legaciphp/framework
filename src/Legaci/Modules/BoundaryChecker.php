@@ -113,6 +113,7 @@ final class BoundaryChecker
         $done = [];
 
         $visit = function (string $name, array $path) use (&$visit, &$cycles, &$done, $modules): void {
+            /** @var list<string> $path */
             if (($at = array_search($name, $path, true)) !== false) {
                 $cycles[] = [...array_slice($path, $at), $name];
 
@@ -166,7 +167,7 @@ final class BoundaryChecker
      */
     private function references(string $file): array
     {
-        $tokens = array_values(array_filter(PhpToken::tokenize(file_get_contents($file)), fn (PhpToken $token) => ! $token->isIgnorable()));
+        $tokens = array_values(array_filter(PhpToken::tokenize((string) file_get_contents($file)), fn (PhpToken $token) => ! $token->isIgnorable()));
         $count = count($tokens);
         $namespace = '';
         $aliases = [];
@@ -204,6 +205,8 @@ final class BoundaryChecker
      * Read one import statement, "use A\B, C\{D, E as F};", starting after "use".
      *
      * @param  list<PhpToken>  $tokens
+     * @param  array<string, string>  $aliases
+     * @param  list<array{string, int}>  $references
      * @return int The index of the statement's ";"
      */
     private function readImports(array $tokens, int $i, array &$aliases, array &$references): int
@@ -239,7 +242,7 @@ final class BoundaryChecker
             }
 
             $class = $prefix.$name;
-            $alias = substr(strrchr('\\'.$class, '\\'), 1);
+            $alias = substr((string) strrchr('\\'.$class, '\\'), 1);
 
             if ($tokens[$i + 1]->is(T_AS)) {
                 $alias = $tokens[$i + 2]->text;

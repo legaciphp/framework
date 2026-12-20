@@ -43,7 +43,7 @@ class MakeControllerCommand extends Command
 
         $namespace = rtrim($root.'\\'.str_replace('/', '\\', dirname($name) === '.' ? '' : dirname($name)), '\\');
         $class = basename($name);
-        $uri = '/'.strtolower(preg_replace('/(?<!^)[A-Z]/', '-$0', substr($class, 0, -strlen('Controller'))));
+        $uri = '/'.strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', substr($class, 0, -strlen('Controller'))));
         $route = substr($uri, 1).'.index';
 
         if (! is_dir(dirname($path))) {

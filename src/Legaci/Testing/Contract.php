@@ -144,7 +144,7 @@ final class Contract
         return match ($type) {
             'string' => $this->validateFormat($value, $schema['format'] ?? null, $at),
             'array' => array_merge(...array_map(
-                fn (mixed $item, int $index) => isset($schema['items']) ? $this->validate($item, $schema['items'], "$at.$index") : [],
+                fn (mixed $item, int|string $index) => isset($schema['items']) ? $this->validate($item, $schema['items'], "$at.$index") : [],
                 $value,
                 array_keys($value),
             )),

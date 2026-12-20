@@ -12,6 +12,8 @@ use Legaci\Http\Exceptions\HttpException;
  *  - "missing": no Authorization: Bearer header
  *  - "invalid": the token is malformed, forged, expired, or unknown
  *  - "claims": the token is genuine, but its claims aren't acceptable
+ *
+ * @phpstan-consistent-constructor
  */
 class AuthenticationException extends HttpException
 {

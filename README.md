@@ -809,3 +809,11 @@ LEGACI_TEST_MYSQL=mysql://legaci:legaci@127.0.0.1:3306/legaci_test \
 LEGACI_TEST_PGSQL=pgsql://legaci:legaci@127.0.0.1:5432/legaci_test \
 composer test
 ```
+
+Static analysis runs [PHPStan](https://phpstan.org) at level 8:
+
+```bash
+composer analyse
+```
+
+Both run on every push and pull request in GitHub Actions, on PHP 8.2 and 8.4, with MariaDB and Postgres.

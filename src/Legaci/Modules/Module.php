@@ -60,7 +60,7 @@ abstract class Module extends ServiceProvider
      */
     public function name(): string
     {
-        return substr(strrchr('\\'.static::class, '\\'), 1, -strlen('Module'));
+        return substr((string) strrchr('\\'.static::class, '\\'), 1, -strlen('Module'));
     }
 
     public function namespace(): string
@@ -73,7 +73,7 @@ abstract class Module extends ServiceProvider
      */
     public function path(string $path = ''): string
     {
-        $this->root ??= dirname((new ReflectionClass($this))->getFileName(), 2);
+        $this->root ??= dirname((string) (new ReflectionClass($this))->getFileName(), 2);
 
         return $path === '' ? $this->root : $this->root.'/'.ltrim($path, '\/');
     }
