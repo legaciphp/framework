@@ -127,6 +127,23 @@ trait MakesRequests
         return $this;
     }
 
+    /**
+     * Send every later request in this test for a tenant, named as
+     * config('tenancy.identify') says: in the tenant header, or as a
+     * subdomain of tenancy.domain. With "path", put the tenant in the URL;
+     * with "claim", in the token's claims.
+     */
+    protected function onTenant(string $key): static
+    {
+        $config = $this->app()->make('config');
+
+        return match ($config->get('tenancy.identify', 'header')) {
+            'header' => $this->withHeaders([$config->get('tenancy.header', 'X-Tenant') => $key]),
+            'subdomain' => $this->withHeaders(['Host' => "$key.".$config->get('tenancy.domain')]),
+            default => throw new LogicException('onTenant() sets a header or a subdomain. With "path", put the tenant in the URL; with "claim", pass it to actingAs() as a claim.'),
+        };
+    }
+
     protected function withToken(string $token): static
     {
         return $this->withHeaders(['Authorization' => "Bearer $token"]);

@@ -106,6 +106,12 @@ abstract class Factory
     public function create(array $values = []): array
     {
         $row = $this->make($values);
+
+        // A tenant's table gets the current tenant, as the query builder's insert() sets it.
+        if (($tenant = $this->db->tenantFor($this->table)) !== null && $tenant[1] !== null) {
+            $row[$tenant[0]] ??= $tenant[1];
+        }
+
         $id = $this->db->insert($this->table, $row);
 
         if ($this->key === null) {
@@ -114,7 +120,7 @@ abstract class Factory
 
         $key = $row[$this->key] ?? $id;
 
-        return $this->db->table($this->table)->where($this->key, $key)->first()
+        return $this->db->table($this->table)->withoutTenant()->where($this->key, $key)->first()
             ?? throw new LogicException("Row [$key] wasn't found in [{$this->table}] by [{$this->key}] after inserting it; set \$key to the factory's key column.");
     }
 

@@ -24,6 +24,7 @@ use Legaci\Pagination\PageMeta;
 use Legaci\Routing\ApiVersions;
 use Legaci\Routing\Route;
 use Legaci\Routing\Router;
+use Legaci\Tenancy\IdentifyTenant;
 use Legaci\Validation\Rules\Email;
 use Legaci\Validation\Rules\Length;
 use Legaci\Validation\Rules\ListOf;
@@ -300,6 +301,27 @@ final class Generator
                 ? 'the user lacks the '.reset($abilities).' ability.'
                 : 'the user lacks one of these abilities: '.implode(', ', $abilities).'.';
             $responses['403'] = $this->errorResponse($scopes === [] ? ucfirst($lacks) : "The token lacks a scope, or $lacks", 'Problem');
+        }
+
+        if (in_array(IdentifyTenant::class, $middleware, true)) {
+            $identify = $this->config->get('tenancy.identify', 'header');
+
+            if ($identify === 'header') {
+                $parameters[] = [
+                    'name' => $this->config->get('tenancy.header', 'X-Tenant'),
+                    'in' => 'header',
+                    'required' => true,
+                    'description' => 'The tenant the request acts for, such as "acme".',
+                    'schema' => ['type' => 'string', 'minLength' => 1],
+                ];
+            }
+
+            $responses['400'] ??= $this->errorResponse('The request names no tenant.', 'Problem');
+            $responses['404'] ??= $this->errorResponse('The tenant was not found.', 'Problem');
+
+            if (in_array(Authenticate::class, $middleware, true) && $identify !== 'claim') {
+                $responses['403'] ??= $this->errorResponse('The user is not a member of this tenant.', 'Problem');
+            }
         }
 
         foreach ($middleware as $item) {

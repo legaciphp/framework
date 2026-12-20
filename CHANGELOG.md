@@ -2,6 +2,13 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Token scopes: `Tokens::issue()`, `Jwt::issue()`, and `token:create --scopes` give a token scopes, and `#[Scope('notes:read')]` or the `scope:` middleware requires them. A token without them gets 403 with `WWW-Authenticate: Bearer error="insufficient_scope"`. Tokens issued without scopes have them all, so existing tokens keep working; database tokens store scopes in an optional `scopes` column on `api_tokens`. `Auth::hasScope()` checks in code, `actingAs()` takes scopes, and the OpenAPI document lists each route's scopes.
+- Multi-tenancy in one shared database: list the tables whose rows belong to tenants in `config/tenancy.php`, and the `tenant` middleware finds the request's tenant by header, subdomain, path, or token claim. It answers 400 when none is named, 404 when it's unknown, and 403 when the signed-in user isn't a member. The query builder scopes every select, count, update, and delete on those tables to the tenant's `tenant_id` and fills it in on insert, throws when a query would cross tenants or runs with no tenant set, and offers `withoutTenant()` for work across tenants. Queued jobs run for the tenant that queued them, factories fill in the tenant, `onTenant()` names it in tests, and the OpenAPI document lists the tenant header and its errors.
+
 ## 0.11.0 - 2026-12-20
 
 ### Added

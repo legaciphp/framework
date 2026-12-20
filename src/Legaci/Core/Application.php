@@ -9,6 +9,7 @@ use Legaci\Mail\MailServiceProvider;
 use Legaci\Queue\QueueServiceProvider;
 use Legaci\Redis\RedisServiceProvider;
 use Legaci\Storage\StorageServiceProvider;
+use Legaci\Tenancy\TenancyServiceProvider;
 use Legaci\Config\Repository;
 use Legaci\Database\DatabaseServiceProvider;
 use Legaci\Events\Events;
@@ -80,6 +81,7 @@ class Application extends Container
         $this->register(RoutingServiceProvider::class);
         $this->register(DatabaseServiceProvider::class);
         $this->register(AuthServiceProvider::class);
+        $this->register(TenancyServiceProvider::class);
         $this->register(LogServiceProvider::class);
         $this->register(RedisServiceProvider::class);
         $this->register(CacheServiceProvider::class);

@@ -6,6 +6,8 @@ use Legaci\Core\Application;
 use Legaci\Database\Connection;
 use Legaci\Redis\Redis;
 use Legaci\Telemetry\Telemetry;
+use Legaci\Tenancy\ForTenant;
+use Legaci\Tenancy\Tenancy;
 use LogicException;
 use OpenTelemetry\API\Trace\SpanKind;
 use Throwable;
@@ -50,9 +52,12 @@ final class Queue
         }
 
         $telemetry = $this->app->make(Telemetry::class);
+        $tenant = $this->app->make(Tenancy::class)->id();
+        // A job queued for a tenant runs for it; the worker reads the wrapper.
+        $payload = $tenant === null ? $job : new ForTenant($job, $tenant);
 
         if (! $telemetry->tracing) {
-            return (string) $this->driver()->push($queue, serialize($job), time() + max(0, $delay));
+            return (string) $this->driver()->push($queue, serialize($payload), time() + max(0, $delay));
         }
 
         // The job carries this span's context, so the span that runs it can link back here.
@@ -65,7 +70,7 @@ final class Queue
         $scope = $span->activate();
 
         try {
-            $id = (string) $this->driver()->push($queue, serialize(new Traced($job, $telemetry->inject($span))), time() + max(0, $delay));
+            $id = (string) $this->driver()->push($queue, serialize(new Traced($payload, $telemetry->inject($span))), time() + max(0, $delay));
             $span->setAttribute('messaging.message.id', $id);
 
             return $id;

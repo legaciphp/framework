@@ -18,6 +18,10 @@ use LogicException;
  * Values are always bound, and column names must be plain names, which
  * are quoted, so a sort column taken from a request can't inject SQL. Joins, grouping,
  * and anything else stay plain SQL through Connection.
+ *
+ * On a table whose rows belong to tenants, every query reads, changes, and
+ * deletes only the current tenant's rows, and insert() sets the tenant;
+ * with no current tenant, it throws rather than touch every tenant's rows.
  */
 final class Query
 {
@@ -41,8 +45,23 @@ final class Query
     /** @var list<string> */
     private array $with = [];
 
+    /** @var array{string, int|string|null}|null The tenant column, and the current tenant's ID */
+    private ?array $tenant;
+
     public function __construct(private Connection $db, private string $table)
     {
+        $this->tenant = $db->tenantFor($table);
+    }
+
+    /**
+     * Reach every tenant's rows, such as for a report across tenants or to
+     * move a row to another tenant. Use it where no request picks the rows.
+     */
+    public function withoutTenant(): self
+    {
+        $this->tenant = null;
+
+        return $this;
     }
 
     /**
@@ -154,7 +173,7 @@ final class Query
      */
     public function get(): array
     {
-        return $this->db->select($this->selectSql(), $this->bindings);
+        return $this->db->select($this->selectSql(), $this->bindings());
     }
 
     /**
@@ -162,7 +181,7 @@ final class Query
      */
     public function first(): ?array
     {
-        return $this->db->selectOne($this->selectSql(1), $this->bindings);
+        return $this->db->selectOne($this->selectSql(1), $this->bindings());
     }
 
     /**
@@ -173,7 +192,7 @@ final class Query
      */
     public function fetch(string $class): array
     {
-        return $this->db->fetch($class, $this->selectSql(), $this->bindings, $this->with);
+        return $this->db->fetch($class, $this->selectSql(), $this->bindings(), $this->with);
     }
 
     /**
@@ -184,7 +203,7 @@ final class Query
      */
     public function fetchOne(string $class): ?object
     {
-        return $this->db->fetchOne($class, $this->selectSql(1), $this->bindings, $this->with);
+        return $this->db->fetchOne($class, $this->selectSql(1), $this->bindings(), $this->with);
     }
 
     /**
@@ -199,8 +218,8 @@ final class Query
         $sql = $this->selectSql(withLimit: false);
 
         return $class === null
-            ? $this->db->selectPage($sql, $this->bindings, $page, $perPage)
-            : $this->db->fetchPage($class, $sql, $this->bindings, $page, $perPage, $this->with);
+            ? $this->db->selectPage($sql, $this->bindings(), $page, $perPage)
+            : $this->db->fetchPage($class, $sql, $this->bindings(), $page, $perPage, $this->with);
     }
 
     /**
@@ -229,7 +248,7 @@ final class Query
         }
 
         $limit = max(1, $perPage);
-        $rows = $this->db->select($query->selectSql($limit + 1), $query->bindings);
+        $rows = $this->db->select($query->selectSql($limit + 1), $query->bindings());
         $next = null;
 
         if (count($rows) > $limit) {
@@ -316,12 +335,12 @@ final class Query
 
     public function count(): int
     {
-        return (int) $this->db->scalar("select count(*) from {$this->db->quote($this->table)}{$this->whereSql()}", $this->bindings);
+        return (int) $this->db->scalar("select count(*) from {$this->db->quote($this->table)}{$this->whereSql()}", $this->bindings());
     }
 
     public function exists(): bool
     {
-        return $this->db->scalar("select 1 from {$this->db->quote($this->table)}{$this->whereSql()} limit 1", $this->bindings) !== null;
+        return $this->db->scalar("select 1 from {$this->db->quote($this->table)}{$this->whereSql()} limit 1", $this->bindings()) !== null;
     }
 
     /**
@@ -331,6 +350,15 @@ final class Query
      */
     public function insert(array $values): string
     {
+        if ($this->tenant !== null) {
+            [$column, $id] = $this->tenantScope();
+            $values[$column] ??= $id;
+
+            if ((string) $values[$column] !== (string) $id) {
+                throw new LogicException("Insert into [{$this->table}] for another tenant only with withoutTenant().");
+            }
+        }
+
         return $this->db->insert($this->table, $values);
     }
 
@@ -345,9 +373,13 @@ final class Query
             return 0;
         }
 
+        if ($this->tenant !== null && array_key_exists($this->tenant[0], $values) && (string) $values[$this->tenant[0]] !== (string) $this->tenantScope()[1]) {
+            throw new LogicException("Move rows in [{$this->table}] to another tenant only with withoutTenant().");
+        }
+
         $sets = implode(', ', array_map(fn (string $column) => $this->column($column).' = ?', array_keys($values)));
 
-        return $this->db->execute("update {$this->db->quote($this->table)} set $sets{$this->whereSql()}", [...array_values($values), ...$this->bindings]);
+        return $this->db->execute("update {$this->db->quote($this->table)} set $sets{$this->whereSql()}", [...array_values($values), ...$this->bindings()]);
     }
 
     /**
@@ -356,7 +388,7 @@ final class Query
      */
     public function delete(): int
     {
-        return $this->db->execute("delete from {$this->db->quote($this->table)}{$this->whereSql()}", $this->bindings);
+        return $this->db->execute("delete from {$this->db->quote($this->table)}{$this->whereSql()}", $this->bindings());
     }
 
     /**
@@ -393,7 +425,25 @@ final class Query
 
     public function getBindings(): array
     {
-        return $this->bindings;
+        return $this->bindings();
+    }
+
+    /**
+     * The where clauses' bindings, after the tenant's ID when scoped.
+     */
+    private function bindings(): array
+    {
+        return $this->tenant === null ? $this->bindings : [$this->tenantScope()[1], ...$this->bindings];
+    }
+
+    /**
+     * @return array{string, int|string}
+     */
+    private function tenantScope(): array
+    {
+        [$column, $id] = $this->tenant ?? throw new LogicException('Not scoped to a tenant.');
+
+        return [$column, $id ?? throw new LogicException("[{$this->table}] belongs to tenants, but no tenant is set. Put the route behind the \"tenant\" middleware, use Tenancy::run(), or call withoutTenant() to reach every tenant's rows.")];
     }
 
     /**
@@ -412,6 +462,8 @@ final class Query
 
     private function whereSql(): string
     {
-        return $this->wheres === [] ? '' : ' where '.implode(' and ', $this->wheres);
+        $wheres = $this->tenant === null ? $this->wheres : [$this->column($this->tenantScope()[0]).' = ?', ...$this->wheres];
+
+        return $wheres === [] ? '' : ' where '.implode(' and ', $wheres);
     }
 }

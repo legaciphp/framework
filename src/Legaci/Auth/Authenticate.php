@@ -4,6 +4,7 @@ namespace Legaci\Auth;
 
 use Closure;
 use Legaci\Http\Request;
+use Legaci\Tenancy\Tenancy;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class Authenticate
 {
-    public function __construct(protected TokenVerifier $tokens, protected Auth $auth)
+    public function __construct(protected TokenVerifier $tokens, protected Auth $auth, protected Tenancy $tenancy)
     {
     }
 
@@ -30,6 +31,9 @@ class Authenticate
         $identity = $token === '' ? null : $this->tokens->verify($token);
 
         $this->auth->login($identity ?? throw AuthenticationException::invalid());
+
+        // When "tenant" ran first, the user must belong to its tenant.
+        $this->tenancy->authorize($this->auth);
 
         return $next($request);
     }

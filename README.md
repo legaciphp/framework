@@ -549,6 +549,67 @@ A user without the ability gets 403, and a guest gets 401. Repeat `#[Can]` to re
 
 The Gate keeps only the checks and reads the user from each request's `Auth`, so a worker never mixes up callers.
 
+### Token scopes
+
+Abilities limit what a user may do; scopes limit what one token may do, such as a read-only key for a reporting script. Issue a token with scopes, and require them with `#[Scope]`:
+
+```php
+$tokens->issue($userId, 'reports', ['notes:read']);
+$jwt->issue($userId, scopes: ['notes:read']);  // "scope" claim
+php legaci token:create 1 --scopes="notes:read notes:write"
+
+#[Get('/notes', middleware: 'auth')]
+#[Scope('notes:read')]
+public function index(): array
+```
+
+A token without every scope a route lists gets 403 with `WWW-Authenticate: Bearer error="insufficient_scope"`. Scopes match exactly; a token issued without scopes has them all, as does a JWT with no `scope` claim. Repeat `#[Scope]`, or put `scope:notes:read,notes:write` in a module's middleware, to require more. `$auth->hasScope('notes:write')` decides in code, and tests pass scopes with `actingAs($id, scopes: ['notes:read'])`. To store scopes on database tokens, add a column with `alter table api_tokens add column scopes text`; tokens without scopes need no column. The OpenAPI document lists each route's scopes on its bearer security.
+
+## Multi-tenancy
+
+One app can serve many tenants, such as the companies that sign up to it, from one database: each tenant's rows carry its `tenant_id`, and Legaci keeps every query to the current tenant's rows. Name the tables that belong to tenants in `config/tenancy.php`:
+
+```php
+return [
+    'identify' => 'header',          // or subdomain, path, claim
+    'tables' => ['projects', 'invoices'],
+];
+```
+
+Put `middleware: 'tenant'` on routes, or on a domain, and each request names its tenant by its `slug` in the tenants table:
+
+| `identify` | The tenant comes from |
+| --- | --- |
+| `header` | the `X-Tenant` header (`header` renames it) |
+| `subdomain` | `acme.example.com`, with `'domain' => 'example.com'` |
+| `path` | the route's `{tenant}` parameter |
+| `claim` | the signed-in token's `tenant` claim |
+
+A request that names no tenant gets 400, and an unknown one 404. A signed-in user must be a member, or gets 403, whichever of `auth` and `tenant` runs first. Members are users whose `tenant_id` matches; set `members` to `['table' => 'memberships', 'user' => 'user_id']` when users join several tenants. With `claim`, the signed token is the proof.
+
+Behind the middleware, type-hint `Legaci\Tenancy\Tenant` for the tenant. The query builder adds `tenant_id = ?` to every select, count, update, and delete on a tenant's table, and fills it in on insert:
+
+```php
+$db->table('projects')->where('id', $id)->first();  // only this tenant's
+$db->table('projects')->insert(['name' => 'Launch']);
+```
+
+Writing another tenant's ID throws, and so does querying a tenant's table with no tenant set, instead of reading everyone's rows. For admin work across tenants, call `->withoutTenant()`. Raw SQL through `select()` is not scoped. Elsewhere, such as in a command, `$tenancy->run($tenancy->find('acme'), fn () => ...)` acts for a tenant. A job queued during a request runs for the same tenant, and fails if the tenant has gone. A worker forgets the tenant after each request.
+
+The tenants table needs `id` and `slug`, and each tenant's table a `tenant_id` column, indexed, since every query filters on it:
+
+```sql
+create table tenants (id integer primary key, slug text not null unique);
+create table projects (
+    id integer primary key,
+    tenant_id integer not null references tenants (id),
+    name text not null
+);
+create index projects_tenant_id on projects (tenant_id);
+```
+
+In tests, `$this->onTenant('acme')->get('/projects')` names the tenant the configured way, and factories fill in the current tenant. The OpenAPI document lists the tenant header and the 400, 403, and 404 responses.
+
 ## Testing your API
 
 `Legaci\Testing\MakesRequests` sends JSON requests through the app in PHPUnit and returns responses you can assert on:

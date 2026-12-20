@@ -6,6 +6,8 @@ use Closure;
 use Legaci\Core\Application;
 use Legaci\Core\Exceptions\Handler;
 use Legaci\Telemetry\Telemetry;
+use Legaci\Tenancy\ForTenant;
+use Legaci\Tenancy\Tenancy;
 use OpenTelemetry\API\Trace\SpanKind;
 use ReflectionClass;
 use RuntimeException;
@@ -135,6 +137,14 @@ final class Worker
                 $object = $object->job;
             }
 
+            $tenant = null;
+
+            if ($object instanceof ForTenant) {
+                $tenant = $this->app->make(Tenancy::class)->findById($object->tenantId)
+                    ?? throw new RuntimeException("Job #{$job['id']} was queued for tenant {$object->tenantId}, which no longer exists.");
+                $object = $object->job;
+            }
+
             if (! is_object($object) || $object instanceof \__PHP_Incomplete_Class) {
                 $object = null;
 
@@ -149,7 +159,8 @@ final class Worker
                 throw new RuntimeException("$label was claimed again after its last try, so it stopped or outlived queue.retry_after; it won't run again.");
             }
 
-            $this->app->call([$object, 'handle']);
+            $handle = fn () => $this->app->call([$object, 'handle']);
+            $tenant === null ? $handle() : $this->app->make(Tenancy::class)->run($tenant, $handle);
             $this->queue->delete($job);
 
             return sprintf('Processed %s in %.1f ms', $label, (hrtime(true) - $started) / 1e6);

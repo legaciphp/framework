@@ -7,6 +7,7 @@ use InvalidArgumentException;
 use Legaci\Container\Resettable;
 use Legaci\Pagination\Page;
 use Legaci\Telemetry\Telemetry;
+use Legaci\Tenancy\Tenancy;
 use OpenTelemetry\API\Trace\SpanKind;
 use PDO;
 use Throwable;
@@ -28,6 +29,8 @@ class Connection implements Resettable
 
     /** @var list<Closure(): void> Work waiting for the outermost transaction to commit */
     protected array $afterCommit = [];
+
+    protected ?Tenancy $tenancy = null;
 
     /**
      * @param  array{driver: string, database?: string, host?: string, port?: int|string, username?: string, password?: string, charset?: string, pragmas?: array<string, string|int>, options?: array<int, mixed>}  $config
@@ -403,6 +406,30 @@ class Connection implements Resettable
         $quote = $this->driver() === 'mysql' ? '`' : '"';
 
         return implode('.', array_map(fn (string $part) => $quote.str_replace($quote, $quote.$quote, $part).$quote, explode('.', $identifier)));
+    }
+
+    /**
+     * Scope the query builder's queries on tenants' tables to the current
+     * tenant; the tenancy provider calls it when config('tenancy.tables') lists any.
+     */
+    public function useTenancy(?Tenancy $tenancy): void
+    {
+        $this->tenancy = $tenancy;
+    }
+
+    /**
+     * The column naming $table's tenant and the current tenant's ID, null
+     * when no tenant is set; null instead for a table tenants share.
+     *
+     * @return array{string, int|string|null}|null
+     */
+    public function tenantFor(string $table): ?array
+    {
+        if ($this->tenancy === null || ($column = $this->tenancy->columnFor($table)) === null) {
+            return null;
+        }
+
+        return [$column, $this->tenancy->id()];
     }
 
     /**

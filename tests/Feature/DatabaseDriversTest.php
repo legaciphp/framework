@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use Legaci\Auth\Auth;
+use Legaci\Auth\AuthorizationException;
+use Legaci\Auth\Identity;
 use Legaci\Auth\Tokens;
 use Legaci\Cache\DatabaseStore;
 use Legaci\Config\Repository;
@@ -10,6 +12,7 @@ use Legaci\Core\Application;
 use Legaci\Database\Connection;
 use Legaci\Database\Migrator;
 use Legaci\Queue\Queue;
+use Legaci\Tenancy\Tenancy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Fixtures\Relations\Author;
@@ -370,5 +373,42 @@ class DatabaseDriversTest extends TestCase
         $this->assertTrue($tokens->revoke($token));
         $this->assertNull($tokens->userId($token));
         $db->pdo()->exec('drop table api_tokens');
+    }
+
+    #[DataProvider('drivers')]
+    public function test_tenancy_scopes_queries_and_checks_members(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, [
+            'driver_tenants' => 'id {id}, slug varchar(64) not null unique',
+            'driver_members' => 'user_id bigint not null, tenant_id bigint not null',
+            'driver_notes' => 'id {id}, tenant_id bigint not null, title varchar(255) not null',
+        ]);
+        $acme = $db->insert('driver_tenants', ['slug' => 'acme']);
+        $globex = $db->insert('driver_tenants', ['slug' => 'globex']);
+        $db->insert('driver_members', ['user_id' => 7, 'tenant_id' => $globex]);
+        $db->insert('driver_notes', ['tenant_id' => $acme, 'title' => 'Acme plan']);
+
+        $tenancy = new Tenancy($db, ['table' => 'driver_tenants', 'tables' => ['driver_notes'], 'members' => ['table' => 'driver_members', 'user' => 'user_id']]);
+        $db->useTenancy($tenancy);
+
+        $tenancy->run($tenancy->find('globex'), function () use ($db, $tenancy) {
+            $notes = fn () => $db->table('driver_notes');
+            $notes()->insert(['title' => 'Globex plan']);
+            $notes()->insert(['title' => 'Globex budget']);
+
+            $this->assertSame(['Globex plan', 'Globex budget'], array_column($notes()->orderBy('id')->get(), 'title'));
+            $this->assertSame(1, $notes()->where('title', 'Globex budget')->update(['title' => 'Globex costs']));
+            $this->assertSame(1, $notes()->where('title', 'like', 'Acme%')->withoutTenant()->count());
+            $this->assertSame(0, $notes()->where('title', 'Acme plan')->delete(), "Globex can't delete Acme's note.");
+            $this->assertSame(2, $notes()->count());
+
+            $auth = new Auth($db, new Repository([]));
+            $auth->login(new Identity(7));
+            $tenancy->authorize($auth);
+            $auth->login(new Identity(8));
+            $this->expectException(AuthorizationException::class);
+            $tenancy->authorize($auth);
+        });
     }
 }
