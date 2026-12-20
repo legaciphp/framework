@@ -687,7 +687,7 @@ Use endpoints with deterministic responses: a timestamp or random ID in the body
 
 In FrankenPHP's worker mode, Legaci answers more requests per second than a Symfony 8.2 app tuned for speed, while doing more work per request: Symfony's actions decode, validate, and encode by hand, and Legaci's go through typed input classes, validation, and output classes.
 
-| Route | Legaci 0.4 (dev) | Symfony 8.2, tuned | Legaci 0.2.0 |
+| Route | Legaci 0.4.0 | Symfony 8.2, tuned | Legaci 0.2.0 |
 | --- | --- | --- | --- |
 | `GET /`, a small JSON object | 4,860 req/s | 3,630 req/s | 5,060 req/s |
 | `GET /notes/7`, an output class | 3,950 req/s | 3,260 req/s | 4,400 req/s |

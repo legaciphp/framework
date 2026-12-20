@@ -46,4 +46,4 @@ Only if you set `app.versions`: every controller route is then served once per v
 
 ## From 0.3 to 0.4
 
-Nothing breaks. On MySQL or Postgres, copy the starter's `.mysql.sql` or `.pgsql.sql` migration files next to their `.sql` files before you run `php legaci migrate` on a new database; the shared files are written for SQLite.
+Require `"legaci/framework": "^0.4"` in your app's `composer.json` and run `composer update`. Nothing breaks. On MySQL or Postgres, copy the starter's `.mysql.sql` or `.pgsql.sql` migration files next to their `.sql` files before you run `php legaci migrate` on a new database; the shared files are written for SQLite.
