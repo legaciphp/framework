@@ -138,15 +138,16 @@ trait MakesRequests
      * the same auth middleware as in production. Claims apply to JWTs.
      *
      * @param  array<string, mixed>  $claims
+     * @param  list<string>|null  $scopes  The scopes the token grants, such as ['notes:read']; every scope when null
      */
-    protected function actingAs(int|string $userId, array $claims = []): static
+    protected function actingAs(int|string $userId, array $claims = [], ?array $scopes = null): static
     {
         $tokens = $this->app()->make(TokenVerifier::class);
 
         return $this->withToken(match (true) {
             $tokens instanceof Tokens && $claims !== [] => throw new LogicException('Only JWTs carry claims, and this app uses database tokens. Set config(\'auth.tokens\') to "jwt" first.'),
-            $tokens instanceof Tokens => $tokens->issue($userId, 'test'),
-            $tokens instanceof Jwt => $tokens->issue($userId, $claims),
+            $tokens instanceof Tokens => $tokens->issue($userId, 'test', $scopes ?? ['*']),
+            $tokens instanceof Jwt => $tokens->issue($userId, $claims, scopes: $scopes),
             default => throw new LogicException('actingAs() issues database tokens or JWTs. For a custom TokenVerifier, pass a token it accepts to withToken().'),
         });
     }

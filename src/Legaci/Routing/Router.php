@@ -7,6 +7,8 @@ use FilesystemIterator;
 use Generator;
 use InvalidArgumentException;
 use Legaci\Auth\Authorize;
+use Legaci\Auth\RequireScopes;
+use Legaci\Auth\Scope;
 use Legaci\Auth\Can;
 use Legaci\Container\Container;
 use Legaci\Core\Exceptions\Handler;
@@ -273,9 +275,10 @@ class Router
             $since = $version($method, Since::class);
             $until = $version($method, Until::class);
 
-            // Rate limits, #[Can] abilities, and then #[Idempotent] run after the route's own middleware, such as auth.
+            // Rate limits, #[Scope] scopes, #[Can] abilities, and then #[Idempotent] run after the route's own middleware, such as auth.
             $guards = [
                 ...array_map(fn (ReflectionAttribute $limit) => $limit->newInstance()->middleware(), $method->getAttributes(RateLimit::class)),
+                ...array_map(fn (ReflectionAttribute $scope) => RequireScopes::class.':'.implode(',', $scope->newInstance()->scopes), $method->getAttributes(Scope::class)),
                 ...array_map(fn (ReflectionAttribute $can) => Authorize::class.':'.$can->newInstance()->ability, $method->getAttributes(Can::class)),
                 ...array_map(fn (ReflectionAttribute $idempotent) => $idempotent->newInstance()->middleware(), $method->getAttributes(Idempotent::class)),
             ];

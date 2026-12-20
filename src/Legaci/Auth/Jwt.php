@@ -8,7 +8,9 @@ use JsonException;
 /**
  * Issues and verifies JSON Web Tokens signed with a shared secret (HS256,
  * HS384, or HS512), configured under config('auth.jwt'). Every token's
- * signature is checked on every request; nothing is cached.
+ * signature is checked on every request; nothing is cached. The "scope"
+ * claim, space-separated as OAuth writes it, lists the scopes the token
+ * grants; without one, it grants every scope.
  *
  * A token is valid when its header names exactly the configured algorithm,
  * its signature matches, it has an integer "exp" in the future, any "nbf"
@@ -38,10 +40,16 @@ class Jwt implements TokenVerifier
      * Sign a token for a user, valid for the configured ttl.
      *
      * @param  array<string, mixed>  $claims  Extra claims, such as ['username' => 'ada']
+     * @param  list<string>|null  $scopes  What the token may do, such as ['notes:read']; every scope when null
      */
-    public function issue(int|string $userId, array $claims = [], ?int $ttl = null): string
+    public function issue(int|string $userId, array $claims = [], ?int $ttl = null, ?array $scopes = null): string
     {
         $now = time();
+
+        if ($scopes !== null && ! in_array('*', $scopes, true)) {
+            $claims['scope'] = implode(' ', Identity::parseScopes($scopes));
+        }
+
         $header = $this->encode(['alg' => $this->algorithm, 'typ' => 'JWT']);
         $payload = $this->encode(['sub' => (string) $userId, ...$claims, 'iat' => $now, 'exp' => $now + ($ttl ?? $this->ttl)]);
 
@@ -88,7 +96,13 @@ class Jwt implements TokenVerifier
             throw AuthenticationException::claims();
         }
 
-        return new Identity(is_string($sub) && ctype_digit($sub) && strlen($sub) < 19 ? (int) $sub : $sub, $claims);
+        $scope = $claims['scope'] ?? null;
+
+        if ($scope !== null && ! is_string($scope)) {
+            throw AuthenticationException::claims();
+        }
+
+        return new Identity(is_string($sub) && ctype_digit($sub) && strlen($sub) < 19 ? (int) $sub : $sub, $claims, Identity::parseScopes($scope));
     }
 
     private function encode(array $data): string

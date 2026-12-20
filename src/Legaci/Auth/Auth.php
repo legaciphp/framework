@@ -27,6 +27,9 @@ class Auth
     /** @var array<string, mixed> */
     protected array $claims = [];
 
+    /** @var list<string> */
+    protected array $scopes = [];
+
     protected ?object $user = null;
 
     public function __construct(protected Connection $db, protected Repository $config)
@@ -38,9 +41,30 @@ class Auth
      */
     public function login(Identity|int|string $identity): void
     {
-        $this->id = $identity instanceof Identity ? $identity->id : $identity;
-        $this->claims = $identity instanceof Identity ? $identity->claims : [];
+        $identity = $identity instanceof Identity ? $identity : new Identity($identity);
+        $this->id = $identity->id;
+        $this->claims = $identity->claims;
+        $this->scopes = $identity->scopes;
         $this->user = null;
+    }
+
+    /**
+     * Whether the request's token grants $scope, such as "notes:write". A
+     * token issued without scopes grants them all; a guest has none.
+     */
+    public function hasScope(string $scope): bool
+    {
+        return $this->id !== null && (in_array('*', $this->scopes, true) || in_array($scope, $this->scopes, true));
+    }
+
+    /**
+     * The scopes the request's token grants; ['*'] for all of them.
+     *
+     * @return list<string>
+     */
+    public function scopes(): array
+    {
+        return $this->scopes;
     }
 
     /**

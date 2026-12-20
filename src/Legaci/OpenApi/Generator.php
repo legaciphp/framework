@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonSerializable;
 use Legaci\Auth\Authenticate;
 use Legaci\Auth\Authorize;
+use Legaci\Auth\RequireScopes;
 use Legaci\Config\Repository;
 use Legaci\Database\Attributes\Relation;
 use Legaci\Http\FieldNames;
@@ -267,10 +268,24 @@ final class Generator
 
         $middleware = $this->router->gatherMiddleware($route);
 
+        // "scope:a,b" anywhere in the stack requires each scope listed.
+        $scopes = array_values(array_unique(array_merge([], ...array_map(
+            fn (string $item) => explode(',', substr($item, strlen(RequireScopes::class) + 1)),
+            array_filter($middleware, fn (string $item) => str_starts_with($item, RequireScopes::class.':')),
+        ))));
+
         if (in_array(Authenticate::class, $middleware, true)) {
             $this->usesBearerAuth = true;
-            $operation['security'] = [['bearerAuth' => []]];
+            // OpenAPI lets a bearer scheme list what it requires, as roles.
+            $operation['security'] = [['bearerAuth' => $scopes]];
             $responses['401'] = $this->errorResponse('The bearer token is missing or invalid.', 'Problem');
+        }
+
+        if ($scopes !== []) {
+            $responses['401'] ??= $this->errorResponse('The request is not authenticated.', 'Problem');
+            $responses['403'] = $this->errorResponse(count($scopes) === 1
+                ? "The token lacks the $scopes[0] scope."
+                : 'The token lacks one of these scopes: '.implode(', ', $scopes).'.', 'Problem');
         }
 
         $abilities = array_map(
@@ -281,9 +296,10 @@ final class Generator
         if ($abilities !== []) {
             // The Gate answers 401 for guests, with or without the auth middleware.
             $responses['401'] ??= $this->errorResponse('The request is not authenticated.', 'Problem');
-            $responses['403'] = $this->errorResponse(count($abilities) === 1
-                ? 'The user lacks the '.reset($abilities).' ability.'
-                : 'The user lacks one of these abilities: '.implode(', ', $abilities).'.', 'Problem');
+            $lacks = count($abilities) === 1
+                ? 'the user lacks the '.reset($abilities).' ability.'
+                : 'the user lacks one of these abilities: '.implode(', ', $abilities).'.';
+            $responses['403'] = $this->errorResponse($scopes === [] ? ucfirst($lacks) : "The token lacks a scope, or $lacks", 'Problem');
         }
 
         foreach ($middleware as $item) {
