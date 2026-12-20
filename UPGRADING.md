@@ -100,3 +100,11 @@ An action declared to return `int`, `float`, or `bool` now answers with `applica
 ### Subclasses of Connection or RowMapper
 
 `Connection::fetch()`, `fetchOne()`, `fetchPage()`, and `mapRow()` take a new last parameter, `array $with = []`, and `RowMapper::map()` takes `array $relations = []`. If your app extends either class and overrides these methods, add the parameter to your overrides.
+
+## From 0.11 to 0.12
+
+Require `"legaci/framework": "^0.12"` in your app's `composer.json` and run `composer update`. Apps without `config/tenancy.php` and tokens without scopes work as before.
+
+### Subclasses of Authenticate
+
+`Legaci\Auth\Authenticate`'s constructor takes a third parameter, `Tenancy $tenancy`, so the `auth` middleware can check tenant membership. If your app extends it with its own constructor, add the parameter and pass it to the parent.
