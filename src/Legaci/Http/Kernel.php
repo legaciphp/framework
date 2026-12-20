@@ -117,10 +117,26 @@ class Kernel
         }
 
         if ($response->getEtag() === null && is_string($content = $response->getContent())) {
-            $response->headers->set('ETag', Preconditions::tagFor($content));
+            $this->setEtag($response, Preconditions::tagFor($content));
         }
 
-        $response->isNotModified($request);
+        // Only a conditional request can be answered with a 304.
+        if ($request->headers->has('If-None-Match') || $request->headers->has('If-Modified-Since')) {
+            $response->isNotModified($request);
+        }
+    }
+
+    /**
+     * Write the ETag header as headers->set() does, without the Cache-Control
+     * rebuild set() runs for it, which costs about 5 µs and can't change the
+     * result: Symfony's Cache-Control never depends on the ETag.
+     */
+    private function setEtag(Response $response, string $etag): void
+    {
+        (function (string $etag): void {
+            $this->headers['etag'] = [$etag];
+            $this->headerNames['etag'] = 'ETag';
+        })->call($response->headers, $etag);
     }
 
     protected function renderException(Request $request, Throwable $e): Response

@@ -12,6 +12,7 @@ use Legaci\Routing\Attributes\Put;
 use Legaci\Routing\Router;
 use Legaci\Testing\MakesRequests;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\JsonResponse;
 
 final class Memo
 {
@@ -36,6 +37,12 @@ final class MemoController
     public function show(int $id): Memo
     {
         return self::$memos[$id] ?? abort(404);
+    }
+
+    #[Get('/cached-memos/{id}', name: 'memos.cached')]
+    public function cached(int $id): JsonResponse
+    {
+        return new JsonResponse(['id' => $id], 200, ['Cache-Control' => 'public, max-age=60']);
     }
 
     #[Post('/memos', name: 'memos.store')]
@@ -81,6 +88,22 @@ class ConditionalRequestsTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^"[0-9a-f]{32}"$/', (string) $first);
         $this->assertNotSame($first, $second);
+    }
+
+    public function test_the_etag_is_written_exactly_as_symfony_would_write_it(): void
+    {
+        // The kernel writes the header itself to skip a slow Cache-Control rebuild; if
+        // Symfony's header bag ever changes, this catches the difference.
+        foreach (['/memos/1', '/cached-memos/1'] as $uri) {
+            $response = $this->withoutContractChecks()->get($uri)->response;
+            $expected = clone $response;
+            $expected->headers->remove('ETag');
+            $expected->headers->set('ETag', (string) $response->getEtag());
+
+            $this->assertSame($expected->headers->allPreserveCase(), $response->headers->allPreserveCase(), $uri);
+        }
+
+        $this->assertSame('max-age=60, public', $response->headers->get('Cache-Control'), 'The action\'s own Cache-Control is kept.');
     }
 
     public function test_a_matching_if_none_match_answers_304_without_a_body(): void

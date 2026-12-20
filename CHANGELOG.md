@@ -2,6 +2,12 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Fixed
+
+- Automatic ETags cost about 1.7 µs per GET instead of 7.5 µs. The kernel no longer has Symfony rebuild `Cache-Control` when it adds the ETag, and checks for a 304 only when the request is conditional.
+
 ## 0.7.0 - 2026-12-20
 
 ### Added
