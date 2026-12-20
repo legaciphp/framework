@@ -10,6 +10,10 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 - `Connection::fetch()`, `fetchOne()`, and `fetchPage()` take the relations to load, and `Connection::mapRows()` builds objects, with relations, from rows already read.
 - Test factories: a `Legaci\Testing\Factory` subclass names a table and each new row's values, and `$this->factory(NoteFactory::class)->create()` inserts a row and returns it as stored. Values a test passes, and states, override the definition, and a closure value, such as one that creates the row's user, runs only when nothing overrides it. `php legaci make:factory Billing/Invoice` creates one in a module's tests.
 
+### Changed
+
+- An action that returns an `int`, `float`, or `bool` answers with JSON, such as `0` or `false`, and the OpenAPI document and TypeScript client type it as a number or boolean. It was sent as text, so `false` was an empty body, the client typed every one as a string, and contract checks rejected a correct integer. A `string` is still sent as `text/plain`.
+
 ## 0.10.0 - 2026-12-20
 
 ### Added

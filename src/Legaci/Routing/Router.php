@@ -459,7 +459,8 @@ class Router
                 },
             ),
             $result === null => new Response('', Response::HTTP_NO_CONTENT),
-            is_scalar($result) => new Response((string) $result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
+            // Numbers and booleans are JSON, so false isn't an empty body and clients get their type back.
+            is_string($result) => new Response($result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
             default => new JsonResponse($this->container->make(Json::class)->normalize($result)),
         };
     }

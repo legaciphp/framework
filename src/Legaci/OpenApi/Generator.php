@@ -416,7 +416,8 @@ final class Generator
         $status = $route->getStatus() ?? 200;
         $items = ($function->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type;
         $content = match (true) {
-            $name !== null && isset(self::SCALARS[$name]) => ['text/plain' => ['schema' => ['type' => self::SCALARS[$name]]]],
+            $name === 'string' => ['text/plain' => ['schema' => ['type' => 'string']]],
+            $name !== null && isset(self::SCALARS[$name]) => ['application/json' => ['schema' => ['type' => self::SCALARS[$name]]]],
             $name === Page::class => ['application/json' => ['schema' => $this->pageRef($items)]],
             $name === CursorPage::class => ['application/json' => ['schema' => $this->pageRef($items, CursorPage::class, CursorMeta::class)]],
             $name === 'array' && $items !== null => ['application/json' => ['schema' => ['type' => 'array', 'items' => $this->itemSchema($items)]]],

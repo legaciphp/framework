@@ -107,6 +107,10 @@ class ContractTest extends TestCase
         $router = $app->make(Router::class);
         $router->registerController(SnapshotController::class);
         $router->get('/untyped', fn () => 'plain text');
+        $router->get('/scalars/count', fn (): int => 0);
+        $router->get('/scalars/ratio', fn (): float => 2.5);
+        $router->get('/scalars/done', fn (): bool => false);
+        $router->get('/scalars/name', fn (): string => '42');
         $router->get('/page', fn (): Response => new Response('<p>Hi</p>', 202, ['Content-Type' => 'text/html']));
 
         return $app;
@@ -126,6 +130,18 @@ class ContractTest extends TestCase
 
         // No route matched, so there's no operation to check.
         $this->get('/nowhere')->assertNotFound();
+    }
+
+    public function test_numbers_and_booleans_are_json_and_strings_stay_text(): void
+    {
+        // Each response is also checked against its documented type, which failed for 0 sent as text.
+        $count = $this->get('/scalars/count')->assertOk()->assertHeader('Content-Type', 'application/json');
+        $this->assertSame(['0', 0], [$count->response->getContent(), $count->json()]);
+        $this->assertSame('2.5', $this->get('/scalars/ratio')->response->getContent());
+        $this->assertSame('false', $this->get('/scalars/done')->response->getContent(), 'false is a body, not an empty response.');
+
+        $name = $this->get('/scalars/name')->assertOk()->assertHeader('Content-Type', 'text/plain; charset=UTF-8');
+        $this->assertSame('42', $name->response->getContent(), 'A string of digits stays a string.');
     }
 
     public function test_declared_errors_are_documented_and_must_be_error_statuses(): void
