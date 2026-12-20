@@ -24,7 +24,8 @@ class QueueFailedCommand extends Command
         $this->output->table(['ID', 'Queue', 'Job', 'Failed at', 'Error'], array_map(fn (array $row) => [
             $row['id'],
             $row['queue'],
-            preg_match('/^O:\d+:"([^"]+)"/', $row['payload'], $class) ? $class[1] : '?',
+            // A traced job is stored inside a Traced wrapper, whose first property is the job.
+            preg_match('/^O:\d+:"(?:Legaci\\\\Queue\\\\Traced":\d+:\{s:3:"job";O:\d+:")?([^"]+)"/', $row['payload'], $class) ? $class[1] : '?',
             $row['failed_at'],
             strtok($row['exception'], "\n"),
         ], $failed));

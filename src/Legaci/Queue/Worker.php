@@ -127,6 +127,12 @@ final class Worker
         try {
             $object = @unserialize($job['payload']);
 
+            if ($object instanceof Traced) {
+                // Link to the span that queued it; a retry hours later stays out of that request's trace.
+                $span?->addLink($this->telemetry->linked($object->context));
+                $object = $object->job;
+            }
+
             if (! is_object($object) || $object instanceof \__PHP_Incomplete_Class) {
                 $object = null;
 

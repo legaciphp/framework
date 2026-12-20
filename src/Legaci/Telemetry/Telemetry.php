@@ -8,11 +8,14 @@ use OpenTelemetry\API\Metrics\HistogramInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use OpenTelemetry\API\Metrics\Noop\NoopMeterProvider;
 use OpenTelemetry\API\Trace\NoopTracerProvider;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContextInterface;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Throwable;
@@ -89,6 +92,30 @@ final class Telemetry
     public function extract(array $headers): ContextInterface
     {
         return $this->propagator->extract(array_map(fn (array $values) => implode(',', $values), $headers));
+    }
+
+    /**
+     * The trace context headers that identify a span, such as traceparent,
+     * to store with work that runs later, like a queued job.
+     *
+     * @return array<string, string>
+     */
+    public function inject(SpanInterface $span): array
+    {
+        $carrier = [];
+        $this->propagator->inject($carrier, null, $span->storeInContext(Context::getCurrent()));
+
+        return $carrier;
+    }
+
+    /**
+     * The span that trace context headers from inject() identify, to link to.
+     *
+     * @param  array<string, string>  $carrier
+     */
+    public function linked(array $carrier): SpanContextInterface
+    {
+        return Span::fromContext($this->propagator->extract($carrier))->getContext();
     }
 
     /**

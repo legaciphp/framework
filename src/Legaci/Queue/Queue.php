@@ -5,7 +5,9 @@ namespace Legaci\Queue;
 use Legaci\Core\Application;
 use Legaci\Database\Connection;
 use Legaci\Redis\Redis;
+use Legaci\Telemetry\Telemetry;
 use LogicException;
+use OpenTelemetry\API\Trace\SpanKind;
 use Throwable;
 
 /**
@@ -47,7 +49,34 @@ final class Queue
             return null;
         }
 
-        return (string) $this->driver()->push($queue, serialize($job), time() + max(0, $delay));
+        $telemetry = $this->app->make(Telemetry::class);
+
+        if (! $telemetry->tracing) {
+            return (string) $this->driver()->push($queue, serialize($job), time() + max(0, $delay));
+        }
+
+        // The job carries this span's context, so the span that runs it can link back here.
+        $span = $telemetry->start("send $queue", SpanKind::KIND_PRODUCER, [
+            'messaging.system' => 'legaci',
+            'messaging.operation.type' => 'send',
+            'messaging.destination.name' => $queue,
+            'legaci.job.class' => $job::class,
+        ]);
+        $scope = $span->activate();
+
+        try {
+            $id = (string) $this->driver()->push($queue, serialize(new Traced($job, $telemetry->inject($span))), time() + max(0, $delay));
+            $span->setAttribute('messaging.message.id', $id);
+
+            return $id;
+        } catch (Throwable $e) {
+            $telemetry->fail($span, $e);
+
+            throw $e;
+        } finally {
+            $scope->detach();
+            $span->end();
+        }
     }
 
     /**

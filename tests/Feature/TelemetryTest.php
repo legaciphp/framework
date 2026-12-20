@@ -112,6 +112,7 @@ class TelemetryTest extends TestCase
 
             return ['ok' => true];
         });
+        $router->post('/notes/{id}/archive', fn (int $id, Queue $queue) => ['job' => $queue->push(new ArchiveNote($id))]);
         $router->get('/broken', fn () => throw new RuntimeException('Disk full'));
 
         return $app;
@@ -171,10 +172,14 @@ class TelemetryTest extends TestCase
         $this->assertSame([], $missing->getEvents());
     }
 
-    public function test_each_job_gets_its_own_trace_with_its_queries_and_webhook_deliveries_nested(): void
+    public function test_each_job_gets_its_own_trace_linked_to_the_request_that_queued_it_with_its_work_nested(): void
     {
         $app = $this->app();
-        $app->make(Queue::class)->push(new ArchiveNote(7));
+        $this->withoutContractChecks()->post('/notes/7/archive');
+        ['POST /notes/{id}/archive' => $request, 'send default' => $send] = $this->spans();
+        $this->assertSame(SpanKind::KIND_PRODUCER, $send->getKind());
+        $this->assertSame($request->getSpanId(), $send->getParentSpanId(), 'Queueing is part of the request.');
+        $this->assertSame([ArchiveNote::class, '1'], [$send->getAttributes()->get('legaci.job.class'), $send->getAttributes()->get('messaging.message.id')]);
         $app->make(Queue::class)->push(new FailsToArchive());
         $app->make(Webhooks::class)->send('https://hooks.example.com/in', 'shh', new NoteArchived(7));
         $this->finished->exchangeArray([]);
@@ -185,6 +190,8 @@ class TelemetryTest extends TestCase
         $archive = $spans[ArchiveNote::class];
         $this->assertSame(SpanKind::KIND_CONSUMER, $archive->getKind());
         $this->assertFalse($archive->getParentContext()->isValid());
+        $this->assertCount(1, $archive->getLinks());
+        $this->assertSame([$request->getTraceId(), $send->getSpanId()], [$archive->getLinks()[0]->getSpanContext()->getTraceId(), $archive->getLinks()[0]->getSpanContext()->getSpanId()], 'The job links back to where it was queued.');
         $this->assertSame(['default', '1', 1], [$archive->getAttributes()->get('messaging.destination.name'), $archive->getAttributes()->get('messaging.message.id'), $archive->getAttributes()->get('legaci.job.attempt')]);
         $this->assertSame($archive->getSpanId(), $spans['update notes set body = ? where id = ?']->getParentSpanId());
 

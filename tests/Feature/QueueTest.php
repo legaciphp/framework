@@ -7,6 +7,7 @@ use Legaci\Console\Kernel as ConsoleKernel;
 use Legaci\Core\Application;
 use Legaci\Database\Connection;
 use Legaci\Queue\Queue;
+use Legaci\Queue\Traced;
 use Legaci\Queue\Tries;
 use Legaci\Queue\Worker;
 use PHPUnit\Framework\TestCase;
@@ -104,6 +105,20 @@ class QueueTest extends TestCase
         $this->db->execute('update jobs set available_at = ?', [time()]);
         $this->assertCount(1, $this->work());
         $this->assertSame(0, $this->db->scalar('select count(*) from jobs'));
+    }
+
+    public function test_a_job_queued_with_tracing_on_runs_and_lists_by_its_own_class_with_tracing_off(): void
+    {
+        $traceparent = ['traceparent' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'];
+        $this->db->insert('jobs', ['queue' => 'default', 'payload' => serialize(new Traced(new RecordNote('traced'), $traceparent)), 'attempts' => 0, 'available_at' => 0, 'created_at' => time()]);
+        $this->db->insert('jobs', ['queue' => 'default', 'payload' => serialize(new Traced(new Explodes(), $traceparent)), 'attempts' => 0, 'available_at' => 0, 'created_at' => time()]);
+
+        $this->assertSame(['Processed Tests\Feature\RecordNote (#1)', 'Failed Tests\Feature\Explodes (#2): Boom.'], array_map(fn (string $line) => preg_replace('/ in [\d.]+ ms$/', '', $line), $this->work()));
+        $this->assertSame(['traced'], $this->log());
+
+        $console = $this->app->make(ConsoleKernel::class);
+        $console->call('queue:failed');
+        $this->assertMatchesRegularExpression('/1 +default +Tests\\\\Feature\\\\Explodes /', $console->output());
     }
 
     public function test_a_failing_job_is_retried_after_its_backoff_then_kept_as_failed_and_retried_by_command(): void

@@ -7,6 +7,11 @@ Every release of `legaci/framework`, newest first. Legaci follows [semantic vers
 ### Added
 
 - A readiness route: `withRouting(ready: '/ready')` checks the database, the cache store, and Redis when the queue uses it, and answers 503 naming the failing check when one fails. Apps add their own checks with `Health::check()`. The existing `health` route stays the liveness check.
+- A queued job links to the request that queued it: pushing a job with tracing on opens a `send` producer span, and the job's span links back to it.
+
+### Changed
+
+- With tracing on, jobs are stored with their trace context. Run workers on 0.9 before web servers that write these jobs, since an older worker can't read them; jobs queued with tracing off are stored as before.
 
 ## 0.8.0 - 2026-12-20
 

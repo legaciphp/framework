@@ -624,7 +624,9 @@ The SDK reads its settings from the environment, such as `OTEL_PHP_AUTOLOAD_ENAB
 | Each webhook delivery | client | `POST` | the receiver's host, the event, and the status |
 | Each scheduled task | internal | `App\Tasks\NightlyReport` | its cron expression |
 
-A request continues the trace its caller sent in a `traceparent` header. Queries and deliveries nest under the request, job, or task that ran them. Webhook receivers get no `traceparent`, since they belong to other parties. Each job and task starts its own trace, and in a worker no span outlives its request or job.
+A request continues the trace its caller sent in a `traceparent` header. Queries and deliveries nest under the request, job, or task that ran them. Webhook receivers get no `traceparent`, since they belong to other parties. In a worker no span outlives its request or job.
+
+Queueing a job opens a `send default` producer span, and the job carries its trace context. The job runs in its own trace, with a link back to that span, as OpenTelemetry's messaging conventions recommend, so a job retried hours later doesn't stretch the request's trace across those hours. Each scheduled task starts its own trace.
 
 For metrics, Legaci records the standard `http.server.request.duration` histogram, in seconds, which also counts requests. Each request is recorded with its method, scheme, status, and route, such as `/notes/{id}`, and a 5xx adds `error.type`. A request that matches no route is recorded without one, so stray paths can't add new series. PHP's SDK exports metrics only when the process ends, so a FrankenPHP worker exports them itself every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds (60 seconds by default), after a response is sent.
 
