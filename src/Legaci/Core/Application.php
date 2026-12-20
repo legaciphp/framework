@@ -27,7 +27,7 @@ use Symfony\Component\Dotenv\Dotenv;
 
 class Application extends Container
 {
-    public const VERSION = '0.4.0';
+    public const VERSION = '0.5.0';
 
     protected string $basePath;
 

@@ -47,3 +47,12 @@ Only if you set `app.versions`: every controller route is then served once per v
 ## From 0.3 to 0.4
 
 Require `"legaci/framework": "^0.4"` in your app's `composer.json` and run `composer update`. Nothing breaks. On MySQL or Postgres, copy the starter's `.mysql.sql` or `.pgsql.sql` migration files next to their `.sql` files before you run `php legaci migrate` on a new database; the shared files are written for SQLite.
+
+## From 0.4 to 0.5
+
+Require `"legaci/framework": "^0.5"` in your app's `composer.json` and run `composer update`. Nothing breaks. Two things behave differently:
+
+- Every successful `GET` now carries an `ETag`, and a request with a matching `If-None-Match` gets a 304 with no body. A client that sends `If-None-Match` itself must handle the 304; browsers already do.
+- The framework now requires `symfony/http-client`, which `composer update` installs, to deliver webhooks.
+
+To send webhooks to a receiver on your own machine, copy `config/webhooks.php` from the [0.5 starter](https://github.com/legaciphp/legaci/tree/v0.5.0) and set `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` in `.env`.
