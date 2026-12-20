@@ -38,6 +38,12 @@ jobs:
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:17
         env:
@@ -52,6 +58,7 @@ jobs:
     env:
       LEGACI_TEST_MYSQL: mysql://legaci:legaci@127.0.0.1:3306/legaci_test
       LEGACI_TEST_PGSQL: pgsql://legaci:legaci@127.0.0.1:5432/legaci_test
+      LEGACI_TEST_REDIS: redis://127.0.0.1:6379/15
 
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +66,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, fileinfo
+          extensions: pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, fileinfo, redis
           coverage: none
 
       - uses: ramsey/composer-install@v3

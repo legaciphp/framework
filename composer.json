@@ -19,6 +19,9 @@
         "symfony/mime": "^7.2",
         "symfony/routing": "^7.2"
     },
+    "suggest": {
+        "ext-redis": "To use Redis for the cache and queue"
+    },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5"

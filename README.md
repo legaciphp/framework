@@ -583,7 +583,18 @@ $rates = $cache->remember('exchange-rates', 3600, fn () => $this->bank->rates())
 
 `get()`, `put($key, $value, $seconds)`, `has()`, `forget()`, and `remember()` work with any serializable value; null reads as missing. `increment($key, $seconds)` counts hits in a window that starts with the first hit, atomically across workers, which is what rate limits use.
 
-`config/cache.php` picks the store. `database` keeps values in a `cache_entries` table, which the starter's migration creates, so every worker and server shares them. `array` keeps them in the PHP process: a worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. Values are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. A class implementing `Legaci\Cache\Store` can replace either.
+`config/cache.php` picks the store. `database` keeps values in a `cache_entries` table, which the starter's migration creates, so every worker and server shares them. `redis` keeps them in [Redis](#redis), which every worker and server shares too, and suits busy apps, since rate limits and idempotency keys hit the cache on every request they cover. `array` keeps them in the PHP process: a worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. Values are stored serialized, so keep the table, or Redis, out of reach of anyone you wouldn't let run code. A class implementing `Legaci\Cache\Store` can replace any of them.
+
+### Redis
+
+The cache and the queue can use Redis, through the [phpredis](https://github.com/phpredis/phpredis) extension: `pecl install redis`, or your package manager's `php-redis`. FrankenPHP's static builds include it. Point `config/redis.php` at the server:
+
+```php
+'url' => env('REDIS_URL', 'redis://127.0.0.1:6379'),   // redis://:password@host:6379/2, or rediss:// for TLS
+'prefix' => env('REDIS_PREFIX', 'legaci:'),
+```
+
+Then set `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis`, or both. Every key starts with the prefix, so give each app sharing a Redis its own. A worker keeps one connection across requests and jobs, and reconnects when Redis restarts.
 
 ## Logging
 
@@ -653,7 +664,7 @@ $queue->push(new SendReminder($id), delay: 3600, queue: 'mail');
 
 A job runs once unless `#[Tries]` allows more, waiting its `backoff` seconds before each retry. A job that fails for good moves to the `failed_jobs` table, and its `failed()` method runs. `php legaci queue:failed` lists them, and `queue:retry 4 7` or `queue:retry all` queues them again.
 
-The `database` connection keeps jobs in a `jobs` table, which the starter's migration creates, so every server shares one queue with no other service to run. A job pushed inside a transaction appears only when the transaction commits. Each job is claimed by one worker. If its worker dies, the job runs again after `queue.retry_after` seconds (90 by default), so keep jobs shorter than that, and make them safe to run twice. Jobs are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. The `sync` connection runs each job at once, inside the request, which suits development. In tests, run what a request queued with `$this->command('queue:work', ['--stop-when-empty' => true])`.
+The `database` connection keeps jobs in a `jobs` table, which the starter's migration creates, so every server shares one queue with no other service to run. A job pushed inside a transaction appears only when the transaction commits. Each job is claimed by one worker. If its worker dies, the job runs again after `queue.retry_after` seconds (90 by default), so keep jobs shorter than that, and make them safe to run twice. Jobs are stored serialized, so keep the table out of reach of anyone you wouldn't let run code. The `redis` connection keeps waiting jobs in [Redis](#redis) instead, which takes the polling load off the database for busy queues, and works the same way: one worker per claim, delays, retries, `retry_after`, and a job pushed inside a transaction reaching Redis only when the transaction commits. Failed jobs still go to the `failed_jobs` table, so `queue:failed` and `queue:retry` work with either. The `sync` connection runs each job at once, inside the request, which suits development. In tests, run what a request queued with `$this->command('queue:work', ['--stop-when-empty' => true])`.
 
 ## Mail
 
@@ -831,11 +842,12 @@ Built in: `serve`, `route:list`, `make:controller Users/UserController`, `make:m
 composer test
 ```
 
-The database tests run on SQLite by default. To run them on MySQL and Postgres too, point these at empty databases the tests may write to:
+The database tests run on SQLite by default. To run them on MySQL, Postgres, and Redis too, point these at empty databases the tests may write to:
 
 ```bash
 LEGACI_TEST_MYSQL=mysql://legaci:legaci@127.0.0.1:3306/legaci_test \
 LEGACI_TEST_PGSQL=pgsql://legaci:legaci@127.0.0.1:5432/legaci_test \
+LEGACI_TEST_REDIS=redis://127.0.0.1:6379/15 \
 composer test
 ```
 
@@ -845,4 +857,4 @@ Static analysis runs [PHPStan](https://phpstan.org) at level 8:
 composer analyse
 ```
 
-Both run on every push and pull request in GitHub Actions, on PHP 8.2 and 8.4, with MariaDB and Postgres.
+Both run on every push and pull request in GitHub Actions, on PHP 8.2 and 8.4, with MariaDB, Postgres, and Redis.

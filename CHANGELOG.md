@@ -2,6 +2,17 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Redis as a cache store and queue connection: set `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis`, and `config/redis.php` points at the server. It needs the phpredis extension. Redis queues claim jobs once, delay and retry them, reclaim jobs whose worker died, and send jobs pushed inside a transaction only when it commits. Failed jobs still go to the `failed_jobs` table.
+- `Connection::afterCommit()` runs work once the outermost transaction commits, and drops it on a rollback.
+
+### Changed
+
+- `Queue::delete()` and `Queue::release()` take the job array `reserve()` returned instead of its ID.
+
 ## 0.6.0 - 2026-12-20
 
 ### Added

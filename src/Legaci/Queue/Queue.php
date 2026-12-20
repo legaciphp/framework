@@ -4,6 +4,8 @@ namespace Legaci\Queue;
 
 use Legaci\Core\Application;
 use Legaci\Database\Connection;
+use Legaci\Redis\Redis;
+use LogicException;
 use Throwable;
 
 /**
@@ -14,15 +16,18 @@ use Throwable;
  *     $queue->push(new SendWelcomeEmail($user->id));
  *     $queue->push(new SendReminder($id), delay: 3600, queue: 'mail');
  *
- * The "database" connection keeps jobs in a table shared by every worker
- * and server; a job pushed inside a transaction appears only once it
- * commits. The "sync" connection runs each job at once, in the request.
+ * The "database" and "redis" connections keep jobs where every worker and
+ * server shares them; a job pushed inside a transaction appears only once
+ * it commits. Failed jobs go to a database table with either. The "sync"
+ * connection runs each job at once, in the request.
  */
 final class Queue
 {
     /**
      * @param  array{connection?: string, table?: string, failed_table?: string, retry_after?: int}  $config
      */
+    private ?Driver $driver = null;
+
     public function __construct(private Application $app, private Connection $db, private array $config = [])
     {
     }
@@ -36,75 +41,49 @@ final class Queue
             throw new \InvalidArgumentException($job::class.' needs a handle() method to be queued.');
         }
 
-        if (($this->config['connection'] ?? 'database') === 'sync') {
+        if ($this->connection() === 'sync') {
             $this->app->call([$job, 'handle']);
 
             return null;
         }
 
-        $now = time();
-
-        return $this->db->insert($this->table(), [
-            'queue' => $queue,
-            'payload' => serialize($job),
-            'attempts' => 0,
-            'available_at' => $now + max(0, $delay),
-            'reserved_at' => null,
-            'created_at' => $now,
-        ]);
+        return (string) $this->driver()->push($queue, serialize($job), time() + max(0, $delay));
     }
 
     /**
      * Claim the next job that is due on $queue, or one whose worker stopped
-     * more than retry_after seconds ago. Claiming bumps its attempts only
-     * if no other worker bumped them first, so each run has one worker.
+     * more than retry_after seconds ago. Each claim counts as an attempt and
+     * goes to one worker.
      *
-     * @return array{id: int, queue: string, payload: string, attempts: int}|null
+     * @return array{id: int, queue: string, payload: string, attempts: int, reserved?: string}|null
      */
     public function reserve(string $queue): ?array
     {
-        $now = time();
-        $candidates = $this->db->select(
-            "select id, attempts from {$this->db->quote($this->table())} where queue = ? and available_at <= ? and (reserved_at is null or reserved_at <= ?) order by id limit 5",
-            [$queue, $now, $now - $this->retryAfter()],
-        );
-
-        foreach ($candidates as $row) {
-            $claimed = $this->db->execute(
-                "update {$this->db->quote($this->table())} set reserved_at = ?, attempts = attempts + 1 where id = ? and attempts = ?",
-                [$now, (int) $row['id'], (int) $row['attempts']],
-            );
-
-            if ($claimed === 1) {
-                $payload = $this->db->scalar("select payload from {$this->db->quote($this->table())} where id = ?", [(int) $row['id']]);
-
-                return ['id' => (int) $row['id'], 'queue' => $queue, 'payload' => (string) $payload, 'attempts' => (int) $row['attempts'] + 1];
-            }
-        }
-
-        return null;
+        return $this->driver()->reserve($queue, $this->retryAfter());
     }
 
-    public function delete(int $id): void
+    /**
+     * @param  array{id: int, queue: string, payload: string, attempts: int, reserved?: string}  $job  A job reserve() returned
+     */
+    public function delete(array $job): void
     {
-        $this->db->execute("delete from {$this->db->quote($this->table())} where id = ?", [$id]);
+        $this->driver()->delete($job);
     }
 
     /**
      * Put a claimed job back, to run again after $delay seconds.
+     *
+     * @param  array{id: int, queue: string, payload: string, attempts: int, reserved?: string}  $job  A job reserve() returned
      */
-    public function release(int $id, int $delay): void
+    public function release(array $job, int $delay): void
     {
-        $this->db->execute(
-            "update {$this->db->quote($this->table())} set reserved_at = null, available_at = ? where id = ?",
-            [time() + $delay, $id],
-        );
+        $this->driver()->release($job, time() + max(0, $delay));
     }
 
     /**
      * Move a job that failed for good to the failed jobs table.
      *
-     * @param  array{id: int, queue: string, payload: string}  $job
+     * @param  array{id: int, queue: string, payload: string, attempts: int, reserved?: string}  $job
      */
     public function fail(array $job, Throwable $e): void
     {
@@ -115,7 +94,8 @@ final class Queue
                 'exception' => $e::class.': '.$e->getMessage()."\n".$e->getTraceAsString(),
                 'failed_at' => gmdate('Y-m-d H:i:s'),
             ]);
-            $this->delete($job['id']);
+            // In the same transaction, so with the database driver the job moves or stays whole.
+            $this->delete($job);
         });
     }
 
@@ -132,7 +112,7 @@ final class Queue
             $ids === [] || $failed->where('id', $ids);
 
             foreach ($rows = $failed->orderBy('id')->get() as $row) {
-                $db->insert($this->table(), ['queue' => $row['queue'], 'payload' => $row['payload'], 'attempts' => 0, 'available_at' => time(), 'reserved_at' => null, 'created_at' => time()]);
+                $this->driver()->push($row['queue'], $row['payload'], time());
                 $db->table($this->failedTable())->where('id', $row['id'])->delete();
             }
 
@@ -149,9 +129,18 @@ final class Queue
         return $this->db->table($this->failedTable())->orderBy('id')->get();
     }
 
-    private function table(): string
+    private function connection(): string
     {
-        return $this->config['table'] ?? 'jobs';
+        return $this->config['connection'] ?? 'database';
+    }
+
+    private function driver(): Driver
+    {
+        return $this->driver ??= match ($connection = $this->connection()) {
+            'database' => new DatabaseDriver($this->db, $this->config['table'] ?? 'jobs'),
+            'redis' => new RedisDriver($this->app->make(Redis::class), $this->db),
+            default => throw new LogicException("Unknown queue connection [$connection]; use \"database\", \"redis\", or \"sync\"."),
+        };
     }
 
     private function failedTable(): string

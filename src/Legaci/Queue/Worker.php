@@ -106,7 +106,7 @@ final class Worker
     }
 
     /**
-     * @param  array{id: int, queue: string, payload: string, attempts: int}  $job
+     * @param  array{id: int, queue: string, payload: string, attempts: int, reserved?: string}  $job
      */
     private function process(array $job): string
     {
@@ -131,7 +131,7 @@ final class Worker
             }
 
             $this->app->call([$object, 'handle']);
-            $this->queue->delete($job['id']);
+            $this->queue->delete($job);
 
             return sprintf('Processed %s in %.1f ms', $label, (hrtime(true) - $started) / 1e6);
         } catch (Throwable $e) {
@@ -139,7 +139,7 @@ final class Worker
 
             if ($object !== null && $job['attempts'] < ($tries = $this->tries($object))->times) {
                 $delay = $tries->backoff($job['attempts']);
-                $this->queue->release($job['id'], $delay);
+                $this->queue->release($job, $delay);
 
                 return "Retrying $label in {$delay}s after try {$job['attempts']} of {$tries->times}: {$e->getMessage()}";
             }

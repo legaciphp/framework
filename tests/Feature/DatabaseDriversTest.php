@@ -216,7 +216,7 @@ class DatabaseDriversTest extends TestCase
         $this->assertSame('b', unserialize($queue->reserve('default')['payload'])->note, 'A second worker gets the next job.');
         $this->assertNull($queue->reserve('default'), 'The delayed job waits.');
 
-        $queue->release($first, 0);
+        $queue->release($claimed, 0);
         $this->assertSame([$first, 2], [($again = $queue->reserve('default'))['id'], $again['attempts']]);
 
         $queue->fail($again, new \RuntimeException('Card declined.'));

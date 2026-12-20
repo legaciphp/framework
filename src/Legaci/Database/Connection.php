@@ -24,6 +24,9 @@ class Connection implements Resettable
 
     protected int $transactions = 0;
 
+    /** @var list<Closure(): void> Work waiting for the outermost transaction to commit */
+    protected array $afterCommit = [];
+
     /**
      * @param  array{driver: string, database?: string, host?: string, port?: int|string, username?: string, password?: string, charset?: string, pragmas?: array<string, string|int>, options?: array<int, mixed>}  $config
      */
@@ -197,20 +200,50 @@ class Connection implements Resettable
         try {
             $result = $callback($this);
         } catch (Throwable $e) {
-            if (--$this->transactions === 0 && $this->pdo()->inTransaction()) {
-                $this->pdo()->rollBack();
+            if (--$this->transactions === 0) {
+                $this->afterCommit = [];
+
+                if ($this->pdo()->inTransaction()) {
+                    $this->pdo()->rollBack();
+                }
             }
 
             throw $e;
         }
 
-        // MySQL commits table changes such as "create table" at once, which
-        // ends the transaction early; there is nothing left to commit then.
-        if (--$this->transactions === 0 && $this->pdo()->inTransaction()) {
-            $this->pdo()->commit();
+        if (--$this->transactions === 0) {
+            // MySQL commits table changes such as "create table" at once, which
+            // ends the transaction early; there is nothing left to commit then.
+            if ($this->pdo()->inTransaction()) {
+                $this->pdo()->commit();
+            }
+
+            [$callbacks, $this->afterCommit] = [$this->afterCommit, []];
+
+            foreach ($callbacks as $callback) {
+                $callback();
+            }
         }
 
         return $result;
+    }
+
+    /**
+     * Run $callback once the outermost transaction commits, or now outside
+     * one; a rollback drops it. For writes to other systems, such as Redis,
+     * that must not happen when the database changes don't.
+     *
+     * @param  Closure(): void  $callback
+     */
+    public function afterCommit(Closure $callback): void
+    {
+        if ($this->transactions === 0) {
+            $callback();
+
+            return;
+        }
+
+        $this->afterCommit[] = $callback;
     }
 
     /**
@@ -220,6 +253,7 @@ class Connection implements Resettable
     public function reset(): void
     {
         $this->transactions = 0;
+        $this->afterCommit = [];
 
         if ($this->pdo?->inTransaction()) {
             $this->pdo->rollBack();
