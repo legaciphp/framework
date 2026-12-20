@@ -56,3 +56,9 @@ Require `"legaci/framework": "^0.5"` in your app's `composer.json` and run `comp
 - The framework now requires `symfony/http-client`, which `composer update` installs, to deliver webhooks.
 
 To send webhooks to a receiver on your own machine, copy `config/webhooks.php` from the [0.5 starter](https://github.com/legaciphp/legaci/tree/v0.5.0) and set `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` in `.env`.
+
+## From 0.5 to 0.6
+
+Require `"legaci/framework": "^0.6"` in your app's `composer.json` and run `composer update`. Nothing breaks.
+
+To run scheduled tasks, including the framework's hourly prune of expired cache entries, have cron run `php legaci schedule:run` every minute on one or more servers, or keep `php legaci schedule:work` running where cron isn't available. Until then, nothing scheduled runs, as before.
