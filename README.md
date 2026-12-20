@@ -48,7 +48,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->create();
 ```
 
-Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an error.
+Route parameters and container services are injected by name and type. Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), a generator ([server-sent events](#streaming-responses)), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an error.
 
 Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem, sent as `application/problem+json`, so clients handle one shape for every failure:
 
@@ -210,6 +210,37 @@ public function show(int $id): Note { /* ... */ }
 Each version has its own OpenAPI document and TypeScript client, with the same method names, so moving a client to v2 shows every change as a type error. `/openapi.json` serves the latest, and `/openapi.json?version=v1` an older one; `php legaci openapi:export --api-version=v1` and `sdk:typescript --api-version=v1` export them. Contract checks in tests use the document of the version a request called.
 
 A version with a `deprecated` date answers with a `Deprecation` header (RFC 9745), and one with a `sunset` date with a `Sunset` header (RFC 8594), on every response, errors included. Its operations are marked deprecated in its document, and its client's methods are marked `@deprecated`, so editors strike them through.
+
+## Streaming responses
+
+An action that returns a `Generator` streams [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html): each value it yields goes out as one event's JSON data as soon as it's yielded, and a string key names the event. `#[ListOf]` types each event's data for the OpenAPI document:
+
+```php
+#[Get('/imports/{id}/progress')]
+#[ListOf(ImportProgress::class)]
+public function progress(int $id, Imports $imports): Generator
+{
+    foreach ($imports->run($id) as $done) {
+        yield 'progress' => new ImportProgress($done);
+    }
+
+    yield 'done' => new ImportProgress($imports->total($id));
+}
+```
+
+```text
+event: progress
+data: {"rows_done":250}
+
+event: done
+data: {"rows_done":1000}
+```
+
+The generator runs while the response is sent, with the request's user, services, and trace span still in place; the request ends, for logs, traces, and metrics, after its last event. The status and headers are sent before it starts, so an exception it throws is sent as an `error` event holding the problem the response would have been, and logged. When the client disconnects, the generator stops at its next `yield` and its `finally` blocks run.
+
+In tests, `$this->get('/imports/3/progress')->events()` returns each event's name and decoded data, and contract checks validate each event's data against `#[ListOf]`'s type and fail on an `error` event.
+
+A stream holds a worker for as long as it runs. Under FrankenPHP's worker mode, give long streams their own workers, or keep them short and let clients reconnect.
 
 ## Middleware
 

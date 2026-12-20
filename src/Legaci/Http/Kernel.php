@@ -10,6 +10,7 @@ use Legaci\Routing\Route;
 use Legaci\Routing\Router;
 use Legaci\Telemetry\Telemetry;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use Legaci\Routing\ApiVersions;
@@ -26,6 +27,9 @@ class Kernel
         protected Telemetry $telemetry,
     ) {
     }
+
+    /** Whether the last response was a stream that hasn't finished sending */
+    private bool $unsentStream = false;
 
     /**
      * Turn a request into a response: bootstrap the app (once), run global
@@ -81,20 +85,54 @@ class Kernel
                 }
             }
 
-            if ($this->telemetry->metrics) {
-                $this->telemetry->record('http.server.request.duration', (hrtime(true) - $started) / 1e9, $attributes);
+            $finish = function (?Throwable $failure = null) use ($span, $started, $attributes) {
+                if ($span !== null && $failure !== null) {
+                    $this->telemetry->fail($span, $failure);
+                }
+
+                $span?->end();
+
+                if ($this->telemetry->metrics) {
+                    $this->telemetry->record('http.server.request.duration', (hrtime(true) - $started) / 1e9, $attributes);
+                }
+            };
+
+            if ($response instanceof EventStream) {
+                // The request lasts until its last event is sent, and its work nests under its span till then.
+                $response->around(function () use ($span): void {
+                    $span?->activate();
+                }, function (?Throwable $failure) use ($span, $finish) {
+                    if ($span !== null) {
+                        // Close the scope the stream's start opened.
+                        Context::storage()->scope()?->detach();
+                    }
+
+                    $finish($failure);
+                });
+            } else {
+                $finish();
             }
 
             return $response;
+        } catch (Throwable $e) {
+            $span?->end();
+
+            throw $e;
         } finally {
             $scope?->detach();
-            $span?->end();
         }
     }
 
     protected function respond(Request $request): Response
     {
         $started = hrtime(true);
+        $streaming = false;
+
+        // A stream that was never sent never cleared its request's state.
+        if ($this->unsentStream) {
+            $this->app->flushRequestState();
+        }
+
         $this->app->instance(Request::class, $request);
 
         try {
@@ -123,11 +161,22 @@ class Kernel
                 $this->logRequest($request, $response, $started);
             }
 
+            if ($response instanceof EventStream) {
+                // Its generator runs as the response is sent, after this returns, and needs the request's state till it ends.
+                $streaming = $this->unsentStream = true;
+                $response->around(fn () => null, function () {
+                    $this->unsentStream = false;
+                    $this->app->flushRequestState();
+                });
+            }
+
             return $response;
         } catch (Throwable $e) {
             return $this->renderException($request, $e);
         } finally {
-            $this->app->flushRequestState();
+            if (! $streaming) {
+                $this->app->flushRequestState();
+            }
         }
     }
 

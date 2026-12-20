@@ -3,6 +3,7 @@
 namespace Legaci\Testing;
 
 use Closure;
+use Legaci\Http\EventStream;
 use Legaci\Http\Request;
 use LogicException;
 use PHPUnit\Framework\Assert;
@@ -43,6 +44,20 @@ final class TestResponse
         Assert::assertSame(0, count($errors), "The response breaks the OpenAPI contract:\n- ".implode("\n- ", $errors).$this->context());
 
         return $this;
+    }
+
+    /**
+     * The server-sent events of a streamed response, each with its name
+     * (null for an unnamed event) and its decoded JSON data.
+     *
+     * @return list<array{event: ?string, data: mixed}>
+     */
+    public function events(): array
+    {
+        return array_map(
+            fn (array $event) => ['event' => $event['event'], 'data' => json_decode($event['data'], true)],
+            EventStream::parse((string) $this->response->getContent()),
+        );
     }
 
     public function status(): int

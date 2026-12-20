@@ -2,6 +2,13 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Streaming responses: an action that returns a `Generator` streams server-sent events, one per yielded value, named by its key. The request's state, trace span, and metrics last until the last event is sent; an exception mid-stream is sent as an `error` event; and a client that disconnects stops the generator. `#[ListOf]` types each event's data in the OpenAPI document, `TestResponse::events()` reads the events in tests, and contract checks validate them.
+- CI tests on PHP 8.5 and 8.6.
+
 ## 0.9.0 - 2026-12-20
 
 ### Added

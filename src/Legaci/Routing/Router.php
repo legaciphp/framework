@@ -4,10 +4,13 @@ namespace Legaci\Routing;
 
 use Closure;
 use FilesystemIterator;
+use Generator;
 use InvalidArgumentException;
 use Legaci\Auth\Authorize;
 use Legaci\Auth\Can;
 use Legaci\Container\Container;
+use Legaci\Core\Exceptions\Handler;
+use Legaci\Http\EventStream;
 use Legaci\Http\Exceptions\HttpException;
 use Legaci\Http\Exceptions\NoMatchingRouteException;
 use Legaci\Http\Input;
@@ -38,6 +41,7 @@ use Symfony\Component\Routing\Generator\Dumper\CompiledUrlGeneratorDumper;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Matcher\CompiledUrlMatcher;
 use Symfony\Component\Routing\Matcher\Dumper\CompiledUrlMatcherDumper;
+use Throwable;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouteCollection;
 use WeakMap;
@@ -436,13 +440,24 @@ class Router
 
     /**
      * Convert whatever an action returned into a response: null becomes
-     * 204 No Content, scalars become plain text, and arrays and objects,
-     * such as output classes, become JSON.
+     * 204 No Content, scalars become plain text, a generator becomes a
+     * stream of server-sent events, and arrays and objects, such as output
+     * classes, become JSON.
      */
     public function toResponse(mixed $result): Response
     {
         return match (true) {
             $result instanceof Response => $result,
+            $result instanceof Generator => new EventStream(
+                $result,
+                fn (mixed $data) => json_encode($this->container->make(Json::class)->normalize($data), JsonResponse::DEFAULT_ENCODING_OPTIONS | JSON_THROW_ON_ERROR),
+                function (Throwable $e) {
+                    $handler = $this->container->make(Handler::class);
+                    $handler->report($e);
+
+                    return (string) $handler->render($this->container->make(Request::class), $e)->getContent();
+                },
+            ),
             $result === null => new Response('', Response::HTTP_NO_CONTENT),
             is_scalar($result) => new Response((string) $result, headers: ['Content-Type' => 'text/plain; charset=UTF-8']),
             default => new JsonResponse($this->container->make(Json::class)->normalize($result)),

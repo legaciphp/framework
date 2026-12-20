@@ -13,6 +13,8 @@ use Legaci\OpenApi\Generator;
 use Legaci\Routing\Router;
 use LogicException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\Email;
 
@@ -188,7 +190,27 @@ trait MakesRequests
             );
         $request->headers->add(['Accept' => 'application/json', ...$this->defaultHeaders, ...$headers]);
 
-        $response = new TestResponse($this->app()->make(Kernel::class)->handle($request), $request, $this->openApiDocument(...));
+        $response = $this->app()->make(Kernel::class)->handle($request);
+
+        if ($response instanceof StreamedResponse) {
+            // Send it into a buffer, as a client would receive it; the stream's own flushes stay in the buffer.
+            $body = '';
+            ob_start(function (string $chunk) use (&$body) {
+                $body .= $chunk;
+
+                return '';
+            });
+
+            try {
+                $response->sendContent();
+            } finally {
+                ob_end_clean();
+            }
+
+            $response = new Response($body, $response->getStatusCode(), $response->headers->all());
+        }
+
+        $response = new TestResponse($response, $request, $this->openApiDocument(...));
 
         // Requests that matched no route, such as a 404 for an unknown URL, have no operation to check.
         if ($this->checksContract && $request->attributes->has('_legaci_route')) {

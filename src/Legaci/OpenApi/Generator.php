@@ -396,6 +396,18 @@ final class Generator
             return [(string) $status => ['description' => $this->statusText($status)]];
         }
 
+        if ($name === \Generator::class) {
+            $items = ($function->getAttributes(ListOf::class)[0] ?? null)?->newInstance()->type;
+            $status = $route->getStatus() ?? 200;
+
+            // Server-sent events. OpenAPI 3.1 can't describe each event's data, so it goes under an extension
+            // named after 3.2's itemSchema, which can.
+            return [(string) $status => ['description' => $this->statusText($status), 'content' => ['text/event-stream' => [
+                'schema' => ['type' => 'string'],
+                'x-item-schema' => $items === null ? new stdClass() : $this->itemSchema($items),
+            ]]]];
+        }
+
         if ($name !== null && is_a($name, Response::class, true)) {
             return ['default' => ['description' => 'The response the controller returns.']];
         }

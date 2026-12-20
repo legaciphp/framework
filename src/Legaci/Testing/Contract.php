@@ -3,6 +3,7 @@
 namespace Legaci\Testing;
 
 use Legaci\Http\Request;
+use Legaci\Http\EventStream;
 use Legaci\Routing\Route;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
@@ -70,6 +71,10 @@ final class Contract
                 : ["The $status response is documented as ".implode(' or ', array_keys($content)).', but it was sent as '.($type ?: 'no content type').'.'];
         }
 
+        if ($type === 'text/event-stream') {
+            return $this->checkEvents($body, $content[$type]['x-item-schema'] ?? new stdClass());
+        }
+
         if (! str_ends_with($type, 'json')) {
             return $this->validate($body, $content[$type]['schema'], 'body');
         }
@@ -81,6 +86,32 @@ final class Contract
         }
 
         return $this->validate($data, $content[$type]['schema'], 'body');
+    }
+
+    /**
+     * Each event's data is JSON that fits the schema of the stream's items,
+     * and the stream didn't end in an error event, which stands in for the
+     * 500 it couldn't send once the stream had started.
+     *
+     * @return list<string>
+     */
+    private function checkEvents(string $body, array|stdClass $schema): array
+    {
+        $errors = [];
+
+        foreach (EventStream::parse($body) as $i => $event) {
+            $data = json_decode($event['data']);
+
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $errors[] = "Event $i's data isn't JSON.";
+            } elseif ($event['event'] === 'error') {
+                $errors[] = "The stream ended with an error event: {$event['data']}";
+            } else {
+                array_push($errors, ...$this->validate($data, $schema, "event $i"));
+            }
+        }
+
+        return $errors;
     }
 
     /**

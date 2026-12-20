@@ -116,6 +116,11 @@ class TelemetryTest extends TestCase
             return ['ok' => true];
         });
         $router->post('/notes/{id}/archive', fn (int $id, Queue $queue) => ['job' => $queue->push(new ArchiveNote($id))]);
+        $router->get('/notes/{id}/watch', function (int $id, Connection $db): \Generator {
+            yield ['watching' => $id];
+            usleep(20_000);
+            yield $db->selectOne('select body from notes where id = ?', [$id]);
+        });
         $router->get('/broken', fn () => throw new RuntimeException('Disk full'));
 
         return $app;
@@ -158,6 +163,17 @@ class TelemetryTest extends TestCase
         $next = $this->spans()['GET /notes/{id}'];
         $this->assertNotSame($traceId, $next->getTraceId(), 'The next request in the worker starts its own trace.');
         $this->assertFalse($next->getParentContext()->isValid());
+    }
+
+    public function test_a_streamed_request_lasts_until_its_last_event_with_its_queries_nested(): void
+    {
+        $this->assertCount(2, $this->get('/notes/7/watch')->events());
+
+        ['GET /notes/{id}/watch' => $request, 'select body from notes where id = ?' => $query] = $this->spans();
+        $this->assertSame($request->getSpanId(), $query->getParentSpanId(), 'Work done while streaming nests under the request.');
+        $this->assertGreaterThanOrEqual(20_000_000, $request->getEndEpochNanos() - $request->getStartEpochNanos(), 'The span ends with the stream.');
+        $this->assertSame(200, $request->getAttributes()->get('http.response.status_code'));
+        $this->assertFalse(Span::getCurrent()->getContext()->isValid(), 'No span stays active after the stream.');
     }
 
     public function test_a_5xx_marks_the_request_span_failed_but_a_4xx_does_not(): void
