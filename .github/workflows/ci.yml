@@ -23,8 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The lowest PHP composer.json allows, and the newest.
-        php: ['8.2', '8.4']
+        # The lowest PHP composer.json allows, and the three newest.
+        php: ['8.2', '8.4', '8.5', '8.6']
 
     services:
       mariadb:
