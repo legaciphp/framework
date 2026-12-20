@@ -2,7 +2,14 @@
 
 namespace Tests\Feature;
 
+use DateTimeImmutable;
 use Legaci\Auth\Jwt;
+use Legaci\Cache\Cache;
+use Legaci\Http\RateLimit;
+use Legaci\Schedule\Schedule;
+use Legaci\Schedule\Scheduled;
+use Legaci\Storage\Disk;
+use RuntimeException;
 use Legaci\Core\Application;
 use Legaci\Database\Connection;
 use Legaci\OpenApi\Generator;
@@ -41,6 +48,20 @@ final class TenantNoteController
         return $db->table('notes')->where('id', $id)->delete() === 1 ? null : abort(404);
     }
 
+    #[Get('/tenant/limited', name: 'tenant.limited', middleware: 'tenant')]
+    #[RateLimit(1, per: 'minute')]
+    public function limited(): array
+    {
+        return [];
+    }
+
+    #[Get('/tenant/capped', name: 'tenant.capped', middleware: ['tenant', 'auth'])]
+    #[RateLimit(2, per: 'minute', by: 'tenant')]
+    public function capped(): array
+    {
+        return [];
+    }
+
     #[Get('/members/notes', name: 'members.notes', middleware: ['tenant', 'auth'])]
     public function tenantFirst(Connection $db): array
     {
@@ -68,12 +89,28 @@ final class CopyNote
     }
 }
 
+/** Adds a note for each tenant every night, and fails for Acme. */
+#[Scheduled(every: 'day', at: '03:00', eachTenant: true)]
+final class NightlyNote
+{
+    public function __invoke(Connection $db, Tenant $tenant): void
+    {
+        if ($tenant->key === 'acme') {
+            throw new RuntimeException('Acme is broken.');
+        }
+
+        $db->table('notes')->insert(['title' => 'Nightly']);
+    }
+}
+
 class TenancyTest extends TestCase
 {
     use MakesRequests;
 
     /** @var array<string, mixed> */
     private array $tenancy = ['identify' => 'header', 'tables' => ['notes']];
+
+    private string $storage = '';
 
     protected function createApplication(): Application
     {
@@ -83,6 +120,7 @@ class TenancyTest extends TestCase
             'queue' => ['connection' => 'database'],
             'tenancy' => $this->tenancy + ['domain' => 'example.com'],
             'auth' => ['jwt' => ['secret' => str_repeat('s', 32)]],
+            'storage' => ['disks' => ['local' => ['driver' => 'local', 'root' => $this->storage = sys_get_temp_dir().'/legaci-tenancy-'.bin2hex(random_bytes(4)), 'url' => 'https://files.test']]],
         ]);
 
         $app->make(Connection::class)->pdo()->exec("
@@ -93,7 +131,7 @@ class TenancyTest extends TestCase
             create table jobs (id integer primary key autoincrement, queue text not null, payload text not null, attempts integer not null default 0, reserved_at integer, available_at integer not null, created_at integer not null);
             create table failed_jobs (id integer primary key autoincrement, queue text not null, payload text not null, exception text not null, failed_at text not null);
             insert into tenants values (1, 'acme'), (2, 'globex');
-            insert into users values (10, 1), (20, 2);
+            insert into users values (10, 1), (11, 1), (20, 2);
             insert into notes values (1, 1, 'Acme plan'), (2, 2, 'Globex plan'), (3, 1, 'Acme budget');
         ");
         $app->make(Router::class)->registerController(TenantNoteController::class);
@@ -219,6 +257,79 @@ class TenancyTest extends TestCase
 
         $this->withToken($this->app()->make(Jwt::class)->issue(10, ['tenant' => 'acme']))->get('/claimed')->assertOk()->assertJson(['count' => 2]);
         $this->withToken($this->app()->make(Jwt::class)->issue(10))->get('/claimed')->assertStatus(400)->assertJsonPath('detail', 'The token names no tenant.');
+    }
+
+    public function test_the_cache_keeps_each_tenants_values_apart(): void
+    {
+        $tenancy = $this->app()->make(Tenancy::class);
+        $cache = $this->app()->make(Cache::class);
+        [$acme, $globex] = [$tenancy->find('acme'), $tenancy->find('globex')];
+
+        $tenancy->run($acme, fn () => $cache->put('dashboard', 'Acme stats'));
+        $tenancy->run($globex, fn () => $cache->put('dashboard', 'Globex stats'));
+        $cache->shared()->put('rates', 1.1);
+
+        $this->assertSame('Acme stats', $tenancy->run($acme, fn () => $cache->get('dashboard')));
+        $this->assertSame('Globex stats', $tenancy->run($globex, fn () => $cache->get('dashboard')));
+        $this->assertNull($cache->get('dashboard'), 'With no tenant, the cache is the shared one.');
+        $this->assertSame(1.1, $tenancy->run($acme, fn () => $cache->shared()->get('rates')));
+        $this->assertNull($tenancy->run($acme, fn () => $cache->get('rates')));
+    }
+
+    public function test_rate_limits_count_per_tenant_and_can_cap_a_whole_tenant(): void
+    {
+        // The same client counts separately in each tenant.
+        $this->onTenant('acme')->get('/tenant/limited')->assertOk();
+        $this->onTenant('acme')->get('/tenant/limited')->assertStatus(429);
+        $this->onTenant('globex')->get('/tenant/limited')->assertOk();
+
+        // by: 'tenant' counts Acme's two users together, and not Globex's.
+        $this->onTenant('acme')->actingAs(10)->get('/tenant/capped')->assertOk()->assertHeader('RateLimit-Remaining', '1');
+        $this->onTenant('acme')->actingAs(11)->get('/tenant/capped')->assertOk()->assertHeader('RateLimit-Remaining', '0');
+        $this->onTenant('acme')->actingAs(10)->get('/tenant/capped')->assertStatus(429);
+        $this->onTenant('globex')->actingAs(20)->get('/tenant/capped')->assertOk()->assertHeader('RateLimit-Remaining', '1');
+    }
+
+    public function test_storage_keeps_each_tenants_files_in_its_own_directory(): void
+    {
+        $tenancy = $this->app()->make(Tenancy::class);
+        $disk = $this->app()->make(Disk::class);
+        [$acme, $globex] = [$tenancy->find('acme'), $tenancy->find('globex')];
+
+        $tenancy->run($acme, fn () => $disk->put('reports/q1.csv', 'acme'));
+        $tenancy->run($globex, fn () => $disk->put('reports/q1.csv', 'globex'));
+
+        $this->assertSame('acme', file_get_contents("{$this->storage}/tenants/1/reports/q1.csv"));
+        $this->assertSame('globex', $tenancy->run($globex, fn () => $disk->get('reports/q1.csv')));
+        $this->assertSame('https://files.test/tenants/2/reports/q1.csv', $tenancy->run($globex, fn () => $disk->url('reports/q1.csv')));
+        $this->assertFalse($disk->exists('reports/q1.csv'), 'With no tenant, the disk is the shared one.');
+        $this->assertTrue($tenancy->run($acme, fn () => $disk->shared()->exists('tenants/2/reports/q1.csv')));
+
+        foreach (['../2/reports/q1.csv', 'reports/../../2/reports/q1.csv', '..\\2\\reports\\q1.csv'] as $escape) {
+            try {
+                $tenancy->run($acme, fn () => $disk->get($escape));
+                $this->fail("[$escape] should not reach another tenant's files.");
+            } catch (LogicException $e) {
+                $this->assertStringContainsString("can't use \"..\"", $e->getMessage());
+            }
+        }
+    }
+
+    public function test_a_task_for_each_tenant_runs_for_every_tenant_even_when_one_fails(): void
+    {
+        $this->app()->bootstrap();
+        $schedule = $this->app()->make(Schedule::class);
+        $schedule->add(NightlyNote::class);
+        $lines = [];
+
+        $failed = $schedule->run(new DateTimeImmutable('2026-12-21 03:00'), function (string $line) use (&$lines) {
+            $lines[] = $line;
+        });
+
+        $this->assertSame(1, $failed, implode("\n", $lines));
+        $this->assertSame(['Failed Tests\\Feature\\NightlyNote for acme: Acme is broken.'], array_values(array_filter($lines, fn ($line) => str_starts_with($line, 'Failed'))));
+        $this->assertSame([['2', 'Nightly']], array_map(fn ($row) => [(string) $row['tenant_id'], $row['title']], $this->db()->select("select tenant_id, title from notes where title = 'Nightly'")));
+        $this->assertNull($this->app()->make(Tenancy::class)->current());
     }
 
     public function test_openapi_documents_the_tenant_header_and_its_errors(): void

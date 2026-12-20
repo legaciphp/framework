@@ -7,6 +7,7 @@ use Legaci\Config\Repository;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemAdapter;
 use League\Flysystem\Local\LocalFilesystemAdapter;
+use Legaci\Tenancy\Tenancy;
 use LogicException;
 
 /**
@@ -27,7 +28,7 @@ final class Storage
     /** @var array<string, Disk> */
     private array $disks = [];
 
-    public function __construct(private Repository $config, private string $defaultRoot)
+    public function __construct(private Repository $config, private string $defaultRoot, private ?Tenancy $tenancy = null)
     {
     }
 
@@ -53,6 +54,6 @@ final class Storage
             throw new LogicException("Storage disk [$name]'s adapter closure must return a League\\Flysystem\\FilesystemAdapter.");
         }
 
-        return new Disk(new Filesystem($adapter), $config['url'] ?? null);
+        return new Disk(new Filesystem($adapter), $config['url'] ?? null, $this->tenancy);
     }
 }

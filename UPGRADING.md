@@ -108,3 +108,15 @@ Require `"legaci/framework": "^0.12"` in your app's `composer.json` and run `com
 ### Subclasses of Authenticate
 
 `Legaci\Auth\Authenticate`'s constructor takes a third parameter, `Tenancy $tenancy`, so the `auth` middleware can check tenant membership. If your app extends it with its own constructor, add the parameter and pass it to the parent.
+
+## From 0.12 to 0.13
+
+Require `"legaci/framework": "^0.13"` in your app's `composer.json` and run `composer update`. Apps without multi-tenancy need no changes.
+
+### Tenants' cache entries and files
+
+While a tenant is set, the cache and disks now keep each tenant's entries and files apart. Files written for a tenant on 0.12 are at the disk's root, so move them under `tenants/{id}/`, or read them through `$disk->shared()`. Cache entries written for a tenant on 0.12 read as missing, and rebuild themselves; values every tenant should see need `$cache->shared()`.
+
+### Subclasses of Throttle
+
+`Legaci\Http\Throttle`'s constructor takes a third parameter, `Tenancy $tenancy`. If your app extends it with its own constructor, add the parameter and pass it to the parent.

@@ -2,6 +2,13 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Tenant-aware cache, files, rate limits, and scheduled tasks. While a tenant is set, the cache keeps its keys apart, so idempotency keys are per tenant too, and `Cache::shared()` reaches the keys every tenant shares. Disks keep its files under `tenants/{id}/`, with paths returned relative to the tenant, refuse paths with `..`, and offer `Disk::shared()`. Rate limits count each tenant's callers separately, and `#[RateLimit(..., by: 'tenant')]` caps a whole tenant. `#[Scheduled(..., eachTenant: true)]` runs a task once for every tenant, and one tenant's failure doesn't stop the others.
+- `Tenancy::all()` lists every tenant.
+
 ## 0.12.0 - 2026-12-20
 
 ### Added

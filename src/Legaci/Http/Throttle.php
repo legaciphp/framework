@@ -7,6 +7,8 @@ use Legaci\Auth\Auth;
 use Legaci\Cache\Cache;
 use Legaci\Http\Exceptions\HttpException;
 use Legaci\Routing\Route;
+use Legaci\Tenancy\Tenancy;
+use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -14,11 +16,12 @@ use Symfony\Component\HttpFoundation\Response;
  * each caller's requests in fixed windows of $seconds and answers 429 with
  * Retry-After once a caller passes $max. Every response says where the
  * caller stands in RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset
- * (seconds until the window ends).
+ * (seconds until the window ends). With $by "tenant", the current
+ * tenant's requests count together, whoever makes them.
  */
 class Throttle
 {
-    public function __construct(protected Cache $cache, protected Auth $auth)
+    public function __construct(protected Cache $cache, protected Auth $auth, protected Tenancy $tenancy)
     {
     }
 
@@ -40,7 +43,7 @@ class Throttle
         return implode('|', $route->methods ?? []).' '.$uri;
     }
 
-    public function handle(Request $request, Closure $next, string $max, string $seconds, ?string $bucket = null): Response
+    public function handle(Request $request, Closure $next, string $max, string $seconds, ?string $bucket = null, string $by = 'caller'): Response
     {
         [$max, $seconds] = [(int) $max, (int) $seconds];
         $now = time();
@@ -49,8 +52,14 @@ class Throttle
         $window = intdiv($now, $seconds);
         $reset = ($window + 1) * $seconds - $now;
         $route = $request->route();
-        $bucket ??= $this->bucket($route);
-        $caller = $this->auth->check() ? 'user:'.$this->auth->id() : 'ip:'.$request->getClientIp();
+        $bucket = $bucket === null || $bucket === '' ? $this->bucket($route) : $bucket;
+
+        // The cache keeps each tenant's counts apart, so "tenant" is one count per tenant.
+        $caller = match (true) {
+            $by === 'tenant' => $this->tenancy->check() ? 'tenant' : throw new LogicException('A rate limit by tenant needs a tenant; put "tenant" before it in the route\'s middleware.'),
+            $this->auth->check() => 'user:'.$this->auth->id(),
+            default => 'ip:'.$request->getClientIp(),
+        };
 
         $hits = $this->cache->increment("legaci:rate:$bucket:$caller:$window", $seconds);
         $headers = ['RateLimit-Limit' => (string) $max, 'RateLimit-Remaining' => (string) max(0, $max - $hits), 'RateLimit-Reset' => (string) $reset];

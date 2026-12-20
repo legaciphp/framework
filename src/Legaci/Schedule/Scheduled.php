@@ -18,13 +18,16 @@ use InvalidArgumentException;
  * 1st). $at is "HH:MM" for a day, week, or month, and ":MM" for an hour.
  * For anything else, give a cron expression instead, as in
  * #[Scheduled(cron: '*\/15 8-18 * * 1-5')].
+ *
+ * With eachTenant: true, the task runs once for every tenant, acting for
+ * it, as Tenancy::run() does.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final class Scheduled
 {
     public readonly Cron $cron;
 
-    public function __construct(?string $every = null, ?string $at = null, ?string $cron = null)
+    public function __construct(?string $every = null, ?string $at = null, ?string $cron = null, public bool $eachTenant = false)
     {
         $this->cron = new Cron(match (true) {
             $every !== null && $cron === null => $this->expression($every, $at),

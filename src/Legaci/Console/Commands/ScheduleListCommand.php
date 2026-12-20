@@ -18,7 +18,7 @@ class ScheduleListCommand extends Command
         $rows = [];
 
         foreach ($schedule->tasks() as $class => $cron) {
-            $rows[] = [$class, $cron->expression, $cron->next($now)->format('Y-m-d H:i T')];
+            $rows[] = [$class.($schedule->runsForEachTenant($class) ? ' (each tenant)' : ''), $cron->expression, $cron->next($now)->format('Y-m-d H:i T')];
         }
 
         $this->table(['Task', 'Cron', 'Next run'], $rows);

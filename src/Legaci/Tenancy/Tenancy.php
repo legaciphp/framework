@@ -89,6 +89,18 @@ class Tenancy implements Resettable
     }
 
     /**
+     * Every tenant, in ID order.
+     *
+     * @return list<Tenant>
+     */
+    public function all(): array
+    {
+        $rows = $this->db->select('select * from '.$this->db->quote($this->config['table'] ?? 'tenants').' order by id');
+
+        return array_map($this->tenant(...), $rows);
+    }
+
+    /**
      * How requests name their tenant: "header", "subdomain", "path", or "claim".
      */
     public function identifiedBy(): string
@@ -152,6 +164,14 @@ class Tenancy implements Resettable
         $table = $this->db->quote($this->config['table'] ?? 'tenants');
         $row = $this->db->selectOne("select * from $table where {$this->db->quote($column)} = ?", [$value]);
 
-        return $row === null ? null : new Tenant($row['id'], (string) $row[$this->config['key'] ?? 'slug'], $row);
+        return $row === null ? null : $this->tenant($row);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function tenant(array $row): Tenant
+    {
+        return new Tenant($row['id'], (string) $row[$this->config['key'] ?? 'slug'], $row);
     }
 }

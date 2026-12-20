@@ -5,6 +5,7 @@ namespace Legaci\Cache;
 use Legaci\Database\Connection;
 use Legaci\Redis\Redis;
 use Legaci\Support\ServiceProvider;
+use Legaci\Tenancy\Tenancy;
 use LogicException;
 
 class CacheServiceProvider extends ServiceProvider
@@ -19,6 +20,7 @@ class CacheServiceProvider extends ServiceProvider
             default => class_exists($store) ? $app->make($store) : throw new LogicException("Unknown cache store [$store]; use \"database\", \"redis\", \"array\", or a Store class."),
         });
 
-        $this->app->singleton(Cache::class);
+        // Reads the current tenant on every call, so one serves every request.
+        $this->app->singleton(Cache::class, fn ($app) => new Cache($app->make(Store::class), $app->make(Tenancy::class)));
     }
 }

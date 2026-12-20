@@ -608,6 +608,17 @@ create table projects (
 create index projects_tenant_id on projects (tenant_id);
 ```
 
+### Cache, files, rate limits, and scheduled tasks
+
+While a tenant is set, the rest of the app belongs to it too:
+
+- The [cache](#cache) keeps each tenant's keys apart, so Acme's `dashboard` and Globex's `dashboard` are different entries, and so are idempotency keys. `$cache->shared()` is the cache every tenant sees, for values such as exchange rates.
+- A [disk](#file-uploads-and-storage) keeps each tenant's files under `tenants/{id}/`. Paths stay relative to the tenant, so `putFile('avatars', $file)` returns `avatars/3f9c….png` to store as it is. A path with `..` throws, since it could reach another tenant's directory. `$disk->shared()` is the disk without tenants' directories.
+- [Rate limits](#rate-limits) count each tenant's callers separately. `#[RateLimit(6000, per: 'hour', by: 'tenant')]` counts all of a tenant's requests together, to stop one tenant using more than its share.
+- A [scheduled task](#scheduled-tasks) with `eachTenant: true` runs once for every tenant, acting for it.
+
+With no tenant set, as in a shared route or a command, they're the shared cache, disk, and counts.
+
 In tests, `$this->onTenant('acme')->get('/projects')` names the tenant the configured way, and factories fill in the current tenant. The OpenAPI document lists the tenant header and the 400, 403, and 404 responses.
 
 ## Testing your API
@@ -700,7 +711,7 @@ Limit how often each caller may use a route:
 public function login(LoginInput $input): Session
 ```
 
-A caller is the signed-in user, or else the client's IP address, so put a route behind `auth` to count users. `per` takes `second`, `minute`, `hour`, `day`, or a number of seconds, and routes that name the same `bucket` share one count. In a module's or domain's middleware, `throttle:600,60` allows 600 requests per 60 seconds per caller.
+A caller is the signed-in user, or else the client's IP address, so put a route behind `auth` to count users. `per` takes `second`, `minute`, `hour`, `day`, or a number of seconds, and routes that name the same `bucket` share one count. In a module's or domain's middleware, `throttle:600,60` allows 600 requests per 60 seconds per caller. With [multi-tenancy](#multi-tenancy), each tenant counts its callers separately, and `by: 'tenant'`, or `throttle:6000,60,api,tenant` for bucket `api`, counts a whole tenant's requests together.
 
 Counts live in the cache, so with the database store every worker and server shares them. Windows line up with the clock. Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`, the seconds until the window ends. A caller past the limit gets a 429 problem with `Retry-After`, and the OpenAPI document lists the 429. Behind a load balancer, tell Symfony which proxies to trust with `Request::setTrustedProxies()`, or every caller counts as the balancer's address.
 
@@ -745,7 +756,7 @@ Type-hint `Legaci\Cache\Cache` to keep values between requests:
 $rates = $cache->remember('exchange-rates', 3600, fn () => $this->bank->rates());
 ```
 
-`get()`, `put($key, $value, $seconds)`, `has()`, `forget()`, and `remember()` work with any serializable value; null reads as missing. `increment($key, $seconds)` counts hits in a window that starts with the first hit, atomically across workers, which is what rate limits use.
+`get()`, `put($key, $value, $seconds)`, `has()`, `forget()`, and `remember()` work with any serializable value; null reads as missing. `increment($key, $seconds)` counts hits in a window that starts with the first hit, atomically across workers, which is what rate limits use. While a [tenant](#multi-tenancy) is set, keys belong to it, and `$cache->shared()` reaches the keys every tenant shares.
 
 `config/cache.php` picks the store. `database` keeps values in a `cache_entries` table, which the starter's migration creates, so every worker and server shares them. `redis` keeps them in [Redis](#redis), which every worker and server shares too, and suits busy apps, since rate limits and idempotency keys hit the cache on every request they cover. `array` keeps them in the PHP process: a worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. Values are stored serialized, so keep the table, or Redis, out of reach of anyone you wouldn't let run code. A class implementing `Legaci\Cache\Store` can replace any of them.
 
@@ -826,7 +837,7 @@ Files arrive as `multipart/form-data`, with the other fields beside them. `FileT
 
 The OpenAPI document gives a route with files a `multipart/form-data` body and each file `format: binary`. The TypeScript client takes a `Blob` or `File` for each one and sends a `FormData`. In tests, `$this->fakeFile('me.png', $bytes)` makes an upload, and `post()` sends a multipart request when the data holds one.
 
-Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage` and call `disk('s3')` for another. `putFile()` stores an upload under a random name whose extension also comes from its bytes, so `shell.php` holding a PNG is saved as `.png`. A disk also has `put()`, `get()`, `exists()`, `delete()`, `size()`, `readStream()`, `url()` when its config sets a `url`, and `filesystem()` for the rest of Flysystem.
+Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage` and call `disk('s3')` for another. `putFile()` stores an upload under a random name whose extension also comes from its bytes, so `shell.php` holding a PNG is saved as `.png`. A disk also has `put()`, `get()`, `exists()`, `delete()`, `size()`, `readStream()`, `url()` when its config sets a `url`, and `filesystem()` for the rest of Flysystem. While a [tenant](#multi-tenancy) is set, its files are kept under `tenants/{id}/`, except through `filesystem()`, which always sees the whole disk.
 
 `config/storage.php` names the disks. A `local` disk keeps files under its `root`, `storage/app` by default. Any other disk gives an `adapter` closure that returns a [Flysystem](https://flysystem.thephpleague.com) adapter, so S3, Google Cloud Storage, and SFTP work once their Flysystem package is installed:
 
@@ -930,7 +941,11 @@ Have cron run `php legaci schedule:run` every minute; it runs the tasks that are
 
 Where cron isn't available, such as in a container, run `php legaci schedule:work` under a process manager instead; it does the same at the start of every minute until stopped. `schedule:list` shows each task and when it runs next.
 
-A task runs once a minute however many servers run the schedule, and never alongside its own previous run, which it skips instead. Both use locks in the cache, so with more than one server, keep the cache on the database store. A run that dies holds its lock for at most an hour. A task that fails is logged, the rest still run, and `schedule:run` exits with 1. Hand slow work to a [queue](#queues) job, so one task doesn't hold up the others.
+A task runs once a minute however many servers run the schedule, and never alongside its own previous run, which it skips instead. Both use locks in the cache, so with more than one server, keep the cache on the database store. A run that dies holds its lock for at most an hour. A task that fails is logged, the rest still run, and `schedule:run` exits with 1.
+
+With [multi-tenancy](#multi-tenancy), `#[Scheduled(every: 'day', at: '03:00', eachTenant: true)]` runs a task once for every tenant, in ID order, acting for it as `Tenancy::run()` does: its queries are that tenant's, and it can type-hint `Tenant`. A tenant whose run fails is logged and the next one still runs. `schedule:list` marks these tasks "each tenant".
+
+Hand slow work to a [queue](#queues) job, so one task doesn't hold up the others.
 
 The framework schedules one task itself: every hour, it deletes expired entries from the database cache, such as old rate limit counts and idempotency keys, which otherwise stay in the table.
 
