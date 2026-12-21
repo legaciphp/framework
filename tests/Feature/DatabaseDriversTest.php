@@ -411,4 +411,24 @@ class DatabaseDriversTest extends TestCase
             $tenancy->authorize($auth);
         });
     }
+
+    #[DataProvider('drivers')]
+    public function test_filters_and_sorts_match_text_and_order_the_same_way(string $driver): void
+    {
+        $db = $this->connect($driver);
+        $this->tables($db, ['driver_tickets' => 'id {id}, status varchar(16) not null, title varchar(255) not null, created_at varchar(32) not null']);
+
+        foreach ([['draft', 'Plan Q1'], ['review', '100% done'], ['draft', 'plan budget'], ['review', '100 done_ish']] as [$status, $title]) {
+            $db->insert('driver_tickets', ['status' => $status, 'title' => $title, 'created_at' => '2026-01-05 09:00:00']);
+        }
+
+        $ids = fn (array $values) => array_map('intval', array_column($db->table('driver_tickets')->filter(new \Tests\Feature\TicketQuery(...$values))->get(), 'id'));
+
+        $this->assertSame([3, 1], $ids(['title' => 'PLAN']), 'Contains ignores case on every database.');
+        $this->assertSame([2], $ids(['title' => '100%']));
+        $this->assertSame([4], $ids(['title' => 'e_i']));
+        $this->assertSame([], $ids(['title' => 'x!']));
+        $this->assertSame([3, 1], $ids(['status' => [\Tests\Feature\TicketStatus::Draft]]), 'Equal dates fall back to the id, descending.');
+        $this->assertSame([1, 3], $ids(['status' => [\Tests\Feature\TicketStatus::Draft], 'sort' => 'date']));
+    }
 }

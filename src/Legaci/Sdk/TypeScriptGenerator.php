@@ -298,6 +298,12 @@ final class TypeScriptGenerator
             return $this->union(array_map(fn (mixed $value) => json_encode($value, JSON_UNESCAPED_SLASHES), $schema['enum']));
         }
 
+        if (isset($schema['x-legaci-sort'])) {
+            $keys = $this->union(array_map(fn (string $key) => json_encode($key, JSON_UNESCAPED_SLASHES), $schema['x-legaci-sort']));
+
+            return in_array('null', (array) ($schema['type'] ?? []), true) ? "Sort<$keys> | null" : "Sort<$keys>";
+        }
+
         $types = (array) ($schema['type'] ?? []);
 
         if ($types === []) {
@@ -390,6 +396,9 @@ final class TypeScriptGenerator
             }
 
             type RequestParts = { body?: unknown; query?: object; headers?: Record<string, string | undefined>; form?: boolean };
+
+            /** A sort order: keys separated by commas, each with "-" in front for descending, as in "-created_at,title". */
+            export type Sort<K extends string> = `${'' | '-'}${K}` | `${'' | '-'}${K},${string}`;
 
             /** One server-sent event: its name ("message" when the server didn't name it) and its data. */
             export interface ServerSentEvent<T> {

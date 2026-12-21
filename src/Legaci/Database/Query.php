@@ -3,10 +3,12 @@
 namespace Legaci\Database;
 
 use InvalidArgumentException;
+use Legaci\Http\FieldNames;
 use Legaci\Pagination\CursorPage;
 use Legaci\Pagination\Page;
 use Legaci\Validation\ValidationException;
 use LogicException;
+use ReflectionClass;
 
 /**
  * A query on one table, built a call at a time and run by the call that
@@ -26,6 +28,14 @@ use LogicException;
 final class Query
 {
     private const OPERATORS = ['=', '!=', '<>', '<', '<=', '>', '>=', 'like', 'not like'];
+
+    /**
+     * Each class's #[Filter] and #[Sort] fields, read by reflection once,
+     * since a worker filters with the same classes on every request.
+     *
+     * @var array<class-string, list<array{string, Filter|Sort, ?string}>>
+     */
+    private static array $filters = [];
 
     /** @var list<string> */
     private array $columns = [];
@@ -126,6 +136,75 @@ final class Query
         array_push($this->bindings, ...array_values($bindings));
 
         return $this;
+    }
+
+    /**
+     * Apply an Input's #[Filter] fields that the client sent, and its
+     * #[Sort] field's order:
+     *
+     *     $db->table('notes')->filter($query)->cursorPage($cursor->cursor, $cursor->perPage, Note::class);
+     *
+     * Every value is bound and every column comes from the attributes, so
+     * nothing a client sends reaches the SQL as anything but a value.
+     */
+    public function filter(object $input): self
+    {
+        foreach (self::$filters[$input::class] ??= self::describeFilters($input::class) as [$property, $attribute, $column]) {
+            $value = $input->{$property};
+
+            if ($attribute instanceof Sort) {
+                foreach ($value === null ? [] : $attribute->orders($value) as [$sortColumn, $direction]) {
+                    $this->orderBy($sortColumn, $direction);
+                }
+            } elseif ($value !== null && $value !== []) {
+                $this->applyFilter((string) $column, $attribute->op, $value);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * @param  class-string  $class
+     * @return list<array{string, Filter|Sort, ?string}>
+     */
+    private static function describeFilters(string $class): array
+    {
+        $fields = [];
+
+        foreach ((new ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+            $attribute = ($parameter->getAttributes(Filter::class)[0] ?? $parameter->getAttributes(Sort::class)[0] ?? null)?->newInstance();
+
+            if ($attribute === null) {
+                continue;
+            }
+
+            if (! $parameter->isPromoted()) {
+                throw new LogicException("$class's {$parameter->getName()} must be a promoted public property for filter() to read it.");
+            }
+
+            $column = $attribute instanceof Filter ? ($attribute->column ?? FieldNames::snake($parameter->getName())) : null;
+            $fields[] = [$parameter->getName(), $attribute, $column];
+        }
+
+        return $fields ?: throw new LogicException("$class has no #[Filter] or #[Sort] fields for filter() to apply.");
+    }
+
+    private function applyFilter(string $column, string $op, mixed $value): void
+    {
+        if (is_array($value) && ! in_array($op, ['=', '!='], true)) {
+            throw new LogicException("A list can only filter [$column] with = or !=, not [$op].");
+        }
+
+        if ($op === 'contains' || $op === 'starts_with') {
+            // "!" escapes the wildcards, since a backslash means different things to each database.
+            $pattern = strtr((string) $value, ['!' => '!!', '%' => '!%', '_' => '!_']);
+            $this->whereRaw('lower('.$this->column($column).") like lower(?) escape '!'", [($op === 'contains' ? '%' : '').$pattern.'%']);
+
+            return;
+        }
+
+        $this->where($column, $op, $value);
     }
 
     public function orderBy(string $column, string $direction = 'asc'): self

@@ -393,6 +393,35 @@ $db->table('notes')->where('id', $id)->update(['title' => $input->title]);
 
 `config/database.php` picks the driver: `sqlite` (the default, at `storage/database.sqlite` in WAL mode), `mysql` (MySQL or MariaDB), or `pgsql`. The test suite runs the query builder, pages, transactions, migrations, tokens, the cache, and the queue on all three. In a worker, the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
 
+### Filtering and sorting lists
+
+Declare what a list can be filtered and sorted by in an input class, and `filter()` applies what the client sent:
+
+```php
+final class NoteQuery implements Input
+{
+    public function __construct(
+        #[Filter, ListOf(Status::class)] public array $status = [],    // ?status[]=draft&status[]=review
+        #[Filter(op: 'contains')] public ?string $title = null,       // any case
+        #[Filter('created_at', op: '>=')] public ?DateTimeImmutable $since = null,
+        #[Sort(['title', 'date' => 'created_at'])] public string $sort = '-date',
+    ) {}
+}
+
+#[Get('/notes')]
+#[ListOf(Note::class)]
+public function index(NoteQuery $query, CursorInput $page, Connection $db): CursorPage
+{
+    return $db->table('notes')->filter($query)->cursorPage($page->cursor, $page->perPage, Note::class);
+}
+```
+
+A `#[Filter]` field filters its snake_case column, or the column it names, only when the client sends it. `op` is `=`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, or `starts_with`; the last two ignore case and treat `%` and `_` as text. A list matches any of its values, or none with `!=`. Values are validated by their types like any input, so `?status[]=open` gets a 422 naming the allowed values.
+
+`#[Sort]` names the keys a client may sort by, each its own column or mapped to one. The client sends keys separated by commas, with `-` for descending, such as `?sort=-date,title`; anything else is a 422. Every order ends with `id` in the last key's direction, so rows that tie keep one order and cursor pages never skip or repeat; pass `unique:` to name another unique column. Nothing the client sends reaches the SQL except as a bound value.
+
+The OpenAPI document describes each filter and gives the sort parameter a pattern of its keys, and the TypeScript client types it as `Sort<"title" | "date">`, so `client.notesIndex({ sort: '-date' })` compiles and `sort: 'id'` doesn't.
+
 If you'd rather use Eloquent models, [`legaci/eloquent`](https://github.com/legaciphp/eloquent) runs them on this same connection, with typed output classes for the API contract. See [Eloquent](https://legaci-php.mintlify.app/database/eloquent) in the docs.
 
 ### Relations

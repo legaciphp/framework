@@ -11,6 +11,8 @@ use Legaci\Auth\Authorize;
 use Legaci\Auth\RequireScopes;
 use Legaci\Config\Repository;
 use Legaci\Database\Attributes\Relation;
+use Legaci\Database\Filter;
+use Legaci\Database\Sort;
 use Legaci\Http\FieldNames;
 use Legaci\Http\Idempotency;
 use Legaci\Http\Input;
@@ -736,7 +738,18 @@ final class Generator
                 $schema['format'] = 'uri';
             } elseif ($rule instanceof Pattern && ($pattern = $this->ecmaPattern($rule->pattern)) !== null) {
                 $schema['pattern'] = $pattern;
+            } elseif ($rule instanceof Sort) {
+                $schema['pattern'] = $rule->pattern();
+                $schema['description'] = 'Sort by '.implode(', ', array_keys($rule->columns)).'; put - in front of a key for descending, and separate several with commas, as in "-'.array_key_first($rule->columns).'".';
+                // The TypeScript client types the keys.
+                $schema['x-legaci-sort'] = array_keys($rule->columns);
             }
+        }
+
+        $filter = ($member->getAttributes(Filter::class)[0] ?? null)?->newInstance();
+
+        if ($filter !== null && ($description = $filter->describe($isArray)) !== null) {
+            $schema['description'] = $description;
         }
 
         return $schema;

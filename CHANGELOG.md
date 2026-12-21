@@ -2,6 +2,12 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- Filtering and sorting for list endpoints: `#[Filter]` and `#[Sort]` on an input class's fields declare what a list can be filtered and sorted by, and `Query::filter($input)` applies what the client sent, binding every value. Filters take `=`, `!=`, comparisons, `contains`, and `starts_with`, which ignore case and treat `%` and `_` as text, and lists match any value. A sort takes comma-separated keys with `-` for descending, refuses unknown keys with 422, and ends with the id so cursor pages stay stable. The OpenAPI document describes them, and the TypeScript client types sort keys as `Sort<"title" | "date">`.
+
 ## 0.13.0 - 2026-12-20
 
 ### Added
