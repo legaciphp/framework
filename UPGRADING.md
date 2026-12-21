@@ -124,3 +124,15 @@ While a tenant is set, the cache and disks now keep each tenant's entries and fi
 ## From 0.13 to 0.14
 
 Require `"legaci/framework": "^0.14"` in your app's `composer.json` and run `composer update`. Nothing breaks. Regenerate your TypeScript client with `php legaci sdk:typescript` to get typed sort keys; the client now exports a `Sort` type, so rename any schema of your own called `Sort`.
+
+## From 0.14 to 0.15
+
+Require `"legaci/framework": "^0.15"` in your app's `composer.json` and run `composer update`.
+
+### PHP's own #[\Deprecated] on a route
+
+A route action, or its controller, with any attribute named `Deprecated` other than `Legaci\Routing\Attributes\Deprecated`, such as PHP 8.4's `#[\Deprecated]`, now throws when its routes are registered, since it would deprecate nothing. Import Legaci's attribute instead, which deprecates the route for clients.
+
+### Generated clients
+
+Regenerate your TypeScript client with `php legaci sdk:typescript`. Methods of a deprecated API version now say in their `@deprecated` note when it was deprecated and when it goes away.
