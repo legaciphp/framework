@@ -199,16 +199,33 @@ class Kernel
     }
 
     /**
-     * Tell clients of a deprecated API version so, with the Deprecation
-     * (RFC 9745) and Sunset (RFC 8594) headers.
+     * Tell clients of a deprecated route or API version so, with the
+     * Deprecation (RFC 9745) and Sunset (RFC 8594) headers, and a Link to
+     * what to use instead. When both are deprecated, the earlier dates win.
      */
     protected function announceDeprecation(Request $request, Response $response): void
     {
-        if (($version = $request->route()?->getVersion()) === null) {
+        $route = $request->route();
+        $version = $route?->getVersion();
+        $deprecation = $route?->getDeprecation();
+
+        if ($version === null && $deprecation === null) {
             return;
         }
 
-        ['deprecated' => $deprecated, 'sunset' => $sunset] = $this->app->make(ApiVersions::class)->lifecycle($version);
+        ['deprecated' => $deprecated, 'sunset' => $sunset] = $version === null
+            ? ['deprecated' => null, 'sunset' => null]
+            : $this->app->make(ApiVersions::class)->lifecycle($version);
+
+        if ($deprecation !== null) {
+            $earliest = fn (?int $date, ?string $day) => $day === null ? $date : min($date ?? PHP_INT_MAX, (int) strtotime("$day UTC"));
+            $deprecated = $earliest($deprecated, $deprecation['since']);
+            $sunset = $earliest($sunset, $deprecation['sunset']);
+
+            if ($deprecation['link'] !== null) {
+                $response->headers->set('Link', "<{$deprecation['link']}>; rel=\"deprecation\"; type=\"text/html\"", false);
+            }
+        }
 
         if ($deprecated !== null) {
             $response->headers->set('Deprecation', "@$deprecated");

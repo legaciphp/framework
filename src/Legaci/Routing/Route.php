@@ -28,6 +28,9 @@ class Route
 
     protected ?string $version = null;
 
+    /** @var array{since: string, sunset: ?string, link: ?string}|null */
+    protected ?array $deprecation = null;
+
     /**
      * @param  list<string>  $methods
      */
@@ -109,6 +112,51 @@ class Route
     public function getErrors(): array
     {
         return $this->errors;
+    }
+
+    /**
+     * Mark the route deprecated since $since, going away on $sunset, with
+     * $link to a page that says what to use instead. Dates are YYYY-MM-DD.
+     */
+    public function deprecated(string $since, ?string $sunset = null, ?string $link = null): static
+    {
+        $this->deprecation = self::deprecation($since, $sunset, $link);
+
+        return $this;
+    }
+
+    /**
+     * @return array{since: string, sunset: ?string, link: ?string}|null
+     */
+    public function getDeprecation(): ?array
+    {
+        return $this->deprecation;
+    }
+
+    /**
+     * Check a deprecation's dates and link.
+     *
+     * @return array{since: string, sunset: ?string, link: ?string}
+     */
+    public static function deprecation(string $since, ?string $sunset = null, ?string $link = null): array
+    {
+        foreach (['since' => $since, 'sunset' => $sunset] as $name => $date) {
+            $parsed = $date === null ? null : \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+
+            if ($date !== null && ($parsed === false || $parsed->format('Y-m-d') !== $date)) {
+                throw new InvalidArgumentException("A deprecation's $name must be a date such as 2027-06-30, not [$date].");
+            }
+        }
+
+        if ($sunset !== null && $sunset <= $since) {
+            throw new InvalidArgumentException("A deprecation's sunset [$sunset] must come after its since [$since].");
+        }
+
+        if ($link !== null && ! preg_match('#^https?://[^\s<>"]+$#', $link)) {
+            throw new InvalidArgumentException("A deprecation's link must be an http or https URL, not [$link].");
+        }
+
+        return ['since' => $since, 'sunset' => $sunset, 'link' => $link];
     }
 
     /**

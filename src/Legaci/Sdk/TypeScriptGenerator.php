@@ -135,7 +135,7 @@ final class TypeScriptGenerator
             isset($operation['summary']) ? str_replace('*/', '*\/', (string) $operation['summary']) : null,
             "$httpMethod $path",
             isset($operation['responses']['422']) ? '@throws {ValidationError} When the input is invalid.' : null,
-            ! empty($operation['deprecated']) ? '@deprecated This API version is deprecated; move to a newer one.' : null,
+            ! empty($operation['deprecated']) ? '@deprecated '.str_replace('*/', '*\/', (string) ($operation['description'] ?? 'Avoid it; it is going away.')) : null,
         ]);
 
         if (($events = $this->eventSchema($operation['responses'])) !== null) {

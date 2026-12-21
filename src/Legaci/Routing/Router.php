@@ -22,6 +22,7 @@ use Legaci\Http\Idempotent;
 use Legaci\Http\RateLimit;
 use Legaci\Http\Request;
 use Legaci\Pipeline\Pipeline;
+use Legaci\Routing\Attributes\Deprecated;
 use Legaci\Routing\Attributes\Route as RouteAttribute;
 use Legaci\Routing\Attributes\Since;
 use Legaci\Routing\Attributes\Until;
@@ -271,7 +272,14 @@ class Router
         // @phpstan-ignore property.notFound ($attribute is Since::class or Until::class, which both have $version)
         $version = fn (ReflectionMethod $method, string $attribute) => ($method->getAttributes($attribute)[0] ?? $reflection->getAttributes($attribute)[0] ?? null)?->newInstance()->version;
 
+        $controllerDeprecation = ($reflection->getAttributes(Deprecated::class)[0] ?? null)?->newInstance();
+
         foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            if ($method->getAttributes(RouteAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+                $this->refuseForeignDeprecated($class, [...$reflection->getAttributes(), ...$method->getAttributes()]);
+            }
+
+            $deprecated = ($method->getAttributes(Deprecated::class)[0] ?? null)?->newInstance() ?? $controllerDeprecation;
             $since = $version($method, Since::class);
             $until = $version($method, Until::class);
 
@@ -296,11 +304,27 @@ class Router
                     'errors' => $route->errors,
                     'since' => $since,
                     'until' => $until,
+                    'deprecated' => $deprecated === null ? null : [$deprecated->since, $deprecated->sunset, $deprecated->link],
                 ];
             }
         }
 
         return $definitions;
+    }
+
+    /**
+     * Without its import, #[Deprecated] names a class in the controller's
+     * namespace, or PHP's own, and silently deprecates nothing.
+     *
+     * @param  list<ReflectionAttribute<object>>  $attributes
+     */
+    private function refuseForeignDeprecated(string $class, array $attributes): void
+    {
+        foreach ($attributes as $attribute) {
+            if ($attribute->getName() !== Deprecated::class && preg_match('/(^|\\\\)Deprecated$/', $attribute->getName())) {
+                throw new LogicException("$class has #[{$attribute->getName()}]; import Legaci\\Routing\\Attributes\\Deprecated to deprecate a route.");
+            }
+        }
     }
 
     /**
@@ -332,6 +356,10 @@ class Router
 
             // Route caches from before errors existed don't have the key.
             $route->errors($definition['errors'] ?? []);
+
+            if (($definition['deprecated'] ?? null) !== null) {
+                $route->deprecated(...$definition['deprecated']);
+            }
         }
     }
 

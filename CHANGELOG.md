@@ -2,6 +2,17 @@
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and [UPGRADING.md](UPGRADING.md) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+## Unreleased
+
+### Added
+
+- `#[Deprecated(since:, sunset:, link:)]` on a route or controller, or `->deprecated()` on a route defined in code, sends `Deprecation`, `Sunset`, and `Link` headers, marks the operation deprecated in the OpenAPI document with `x-sunset`, and marks its TypeScript client method `@deprecated` with the dates. Legaci refuses an unimported `#[Deprecated]` on a route, such as PHP's own, instead of ignoring it.
+- `php legaci openapi:diff openapi.json` compares the app's OpenAPI document with an earlier one and exits with 1 when a change can break existing clients: removed routes or response fields, response fields that may now be null or missing, new required request fields or parameters, narrowed enums, types, limits, or sort keys, and newly required authentication or scopes. Removing a deprecated route after its sunset passes.
+
+### Changed
+
+- The TypeScript client's `@deprecated` note for a deprecated API version now gives its dates.
+
 ## 0.14.0 - 2026-12-21
 
 ### Added

@@ -117,7 +117,7 @@ final class Generator
             throw new InvalidArgumentException("There is no API version [$version].");
         }
 
-        $deprecated = $version !== null && $versions->lifecycle($version)['deprecated'] !== null;
+        $lifecycle = $version === null ? null : $versions->lifecycle($version);
         $this->schemas = [];
         $this->usesBearerAuth = false;
         // Reserve the error schema names so an app class can't take them.
@@ -137,11 +137,7 @@ final class Generator
             $path = preg_replace('/\{(\w+)\?\}/', '{$1}', $route->uri);
 
             foreach ($route->methods as $method) {
-                $operation = $this->operation($route, $method);
-
-                if ($deprecated && $route->getVersion() !== null) {
-                    $operation['deprecated'] = true;
-                }
+                $operation = $this->deprecate($this->operation($route, $method), $route, $route->getVersion() === null ? null : $lifecycle);
 
                 $id = $operation['operationId'];
 
@@ -753,6 +749,38 @@ final class Generator
         }
 
         return $schema;
+    }
+
+    /**
+     * Mark an operation deprecated when its route or its API version is,
+     * with the earlier dates, and x-sunset for openapi:diff to read.
+     *
+     * @param  array{deprecated: ?int, sunset: ?int}|null  $lifecycle  Its API version's dates
+     */
+    private function deprecate(array $operation, Route $route, ?array $lifecycle): array
+    {
+        $own = $route->getDeprecation();
+        $day = fn (?int $time) => $time === null ? null : gmdate('Y-m-d', $time);
+        $since = array_filter([$own['since'] ?? null, $day($lifecycle['deprecated'] ?? null)]);
+
+        if ($since === []) {
+            return $operation;
+        }
+
+        $sunset = array_filter([$own['sunset'] ?? null, $day($lifecycle['sunset'] ?? null)]);
+        $sunset = $sunset === [] ? null : min($sunset);
+        $message = ($own === null ? 'This API version is deprecated' : 'Deprecated').' since '.min($since)
+            .($sunset === null ? '' : ", and removed on $sunset").'.'
+            .($own['link'] ?? null ? " See {$own['link']}." : ($own === null ? ' Move to a newer version.' : ''));
+
+        $operation['deprecated'] = true;
+        $operation['description'] = $message;
+
+        if ($sunset !== null) {
+            $operation['x-sunset'] = $sunset;
+        }
+
+        return $operation;
     }
 
     /**

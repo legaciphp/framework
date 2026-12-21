@@ -13,6 +13,7 @@ use Legaci\Console\Commands\QueueFailedCommand;
 use Legaci\Console\Commands\QueueRetryCommand;
 use Legaci\Console\Commands\QueueWorkCommand;
 use Legaci\Console\Commands\ModulesCheckCommand;
+use Legaci\Console\Commands\OpenApiDiffCommand;
 use Legaci\Console\Commands\OpenApiExportCommand;
 use Legaci\Console\Commands\OptimizeClearCommand;
 use Legaci\Console\Commands\OptimizeCommand;
@@ -56,6 +57,7 @@ class Kernel
         RouteListCommand::class,
         MakeControllerCommand::class,
         MakeFactoryCommand::class,
+        OpenApiDiffCommand::class,
         OpenApiExportCommand::class,
         OptimizeCommand::class,
         OptimizeClearCommand::class,

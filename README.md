@@ -161,6 +161,31 @@ php legaci openapi:export --output=openapi.json
 
 Some things can't be described from types alone: arrays without `#[ListOf]`, actions without a return type, and custom rules appear as unconstrained schemas.
 
+### Deprecating a route
+
+Mark a route, or a whole controller, as on its way out:
+
+```php
+use Legaci\Routing\Attributes\Deprecated;
+
+#[Get('/notes/search')]
+#[Deprecated(since: '2026-12-21', sunset: '2027-06-30', link: 'https://example.com/changes')]
+public function search(): array
+```
+
+Its responses carry `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers, and a `Link` with `rel="deprecation"` when you give one. Its operation is marked deprecated in the OpenAPI document, with the dates in its description and the sunset in `x-sunset`, and its TypeScript client method is marked `@deprecated`, so editors strike it through. A deprecated route in a deprecated API version takes the earlier of each date. `->deprecated('2026-12-21')` does the same for a route defined in code. Import the attribute: PHP's own `#[\Deprecated]` only warns PHP callers, so Legaci refuses it, or any other `Deprecated`, on a route.
+
+### Catching breaking changes
+
+`openapi:diff` compares the app's contract with the one clients were built from, and fails when a change can break them:
+
+```bash
+php legaci openapi:export --output=openapi.json   # at each release, and commit it
+php legaci openapi:diff openapi.json              # in CI
+```
+
+It reads each change in the direction clients see it. A request may accept more than before, but not less: a new required field or parameter, a removed enum value, a tighter limit, a removed sort key, or newly required authentication or scopes breaks clients. A response may promise less than before, but not more: a removed field, a field that may now be null or missing, a new enum value, or a changed type breaks clients that read it. Removing a route breaks clients too, unless it was deprecated with a sunset that has passed. Additions, and fields a request no longer reads, pass and are listed. `--against=other.json` compares two files, and `--api-version=v1` one version's document.
+
 ## TypeScript client
 
 `php legaci sdk:typescript --output=sdk/client.ts` writes a typed client for your API, generated from the same OpenAPI document. It's one file with no dependencies, uses `fetch`, and runs in browsers, Node, Deno, and Bun:

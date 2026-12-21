@@ -149,7 +149,7 @@ class VersioningTest extends TestCase
         $this->assertArrayNotHasKey('deprecated', $latest['paths']['/api/v3/notes/{id}']['get']);
 
         $client = $this->app()->make(TypeScriptGenerator::class)->generate('v1');
-        $this->assertStringContainsString("   * Read a note, the v1 way.\n   * GET /api/v1/notes/{id}\n   * @deprecated This API version is deprecated; move to a newer one.\n   */\n  async notesShow(id: number): Promise<VersionedNoteV1>", $client);
+        $this->assertStringContainsString("   * Read a note, the v1 way.\n   * GET /api/v1/notes/{id}\n   * @deprecated This API version is deprecated since 2026-06-01, and removed on 2027-06-30. Move to a newer version.\n   */\n  async notesShow(id: number): Promise<VersionedNoteV1>", $client);
         $this->assertStringContainsString('async notesShow(id: number): Promise<VersionedNote>', $this->app()->make(TypeScriptGenerator::class)->generate('v2'));
 
         $this->expectExceptionMessage("API version [v9] isn't in app.versions (v1, v2, v3).");
