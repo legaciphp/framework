@@ -120,3 +120,7 @@ While a tenant is set, the cache and disks now keep each tenant's entries and fi
 ### Subclasses of Throttle
 
 `Legaci\Http\Throttle`'s constructor takes a third parameter, `Tenancy $tenancy`. If your app extends it with its own constructor, add the parameter and pass it to the parent.
+
+## From 0.13 to 0.14
+
+Require `"legaci/framework": "^0.14"` in your app's `composer.json` and run `composer update`. Nothing breaks. Regenerate your TypeScript client with `php legaci sdk:typescript` to get typed sort keys; the client now exports a `Sort` type, so rename any schema of your own called `Sort`.
