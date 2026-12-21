@@ -1102,23 +1102,23 @@ Use endpoints with deterministic responses: a timestamp or random ID in the body
 
 In FrankenPHP's worker mode, Legaci answers more requests per second than a Symfony 8.2 app tuned for speed, while doing more work per request: Symfony's actions decode, validate, and encode by hand, and Legaci's go through typed input classes, validation, and output classes, and give every GET an ETag.
 
-| Route | Legaci 0.7 | Symfony 8.2, tuned | Legaci's lead |
+| Route | Legaci 0.15 | Symfony 8.2, tuned | Legaci's lead |
 | --- | --- | --- | --- |
-| `GET /`, a small JSON object | 4,280 req/s | 3,220 req/s | 33% |
-| `GET /notes/7`, an output class | 3,710 req/s | 3,110 req/s | 19% |
-| `POST /notes`, a validated input class | 3,410 req/s | 3,010 req/s | 13% |
+| `GET /`, a small JSON object | 6,640 req/s | 4,900 req/s | 36% |
+| `GET /notes/7`, an output class | 6,260 req/s | 4,500 req/s | 39% |
+| `POST /notes`, a validated input class | 5,530 req/s | 3,860 req/s | 43% |
 
-Each app has the same three routes plus 60 more (Legaci's also has its health check and OpenAPI document), runs on one CPU with `APP_ENV=production` (or `prod`) and an authoritative class map, and Legaci's has run `php legaci optimize`. [wrk](https://github.com/wg/wrk) sends requests over 16 connections from a second CPU for 15 seconds, and each number is the mean of two runs, alternating between the apps. The machine was a 2-CPU cloud sandbox running PHP 8.5 in FrankenPHP 1.14, where results vary by about 7% between runs, so compare the numbers with each other, not with your server.
+Each app routes among 64 routes: the same three, plus Legaci's starter routes (or stand-ins for them in Symfony) and 55 more. Each runs on one CPU with `APP_ENV=production` (or `prod`) and an authoritative class map, and Legaci's has run `php legaci optimize`. [wrk](https://github.com/wg/wrk) sends requests over 16 connections from a second CPU for 15 seconds, and each number is the mean of four runs, alternating between the apps. The machine was a 4-CPU cloud sandbox running PHP 8.5 in FrankenPHP 1.14, where results vary by up to 20% between runs, so compare the numbers with each other, not with your server.
 
 Between versions, requests through the HTTP kernel alone, without the server, cost:
 
-| Route | Legaci 0.4.0 | Legaci 0.7, with the ETag fix |
+| Route | Legaci 0.7.1 | Legaci 0.15 |
 | --- | --- | --- |
-| `GET /` | 46.0 µs | 48.8 µs |
-| `GET /notes/7` | 57.1 µs | 60.9 µs |
-| `POST /notes` | 64.3 µs | 64.7 µs |
+| `GET /` | 35.9 µs | 37.1 µs |
+| `GET /notes/7` | 40.0 µs | 39.4 µs |
+| `POST /notes` | 44.6 µs | 46.6 µs |
 
-The difference is the ETag every successful GET gets since 0.5, about 1.7 µs, and nothing else added since 0.4 costs a measurable amount. 0.7.0 itself spent about 7.5 µs on it, because Symfony rebuilt the `Cache-Control` header whenever the ETag was set, and every GET checked for a 304.
+Each is the mean of three rounds, alternating between the versions, and rounds of one version vary by about 4 µs, so nothing added since 0.7.1 costs a measurable amount on these routes. Tracing and metrics cost a boolean check per request until you install the OpenTelemetry SDK.
 
 ## The `legaci` tool
 
